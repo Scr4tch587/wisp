@@ -134,3 +134,32 @@ def update(task_id, description=None, due_date=None, priority=None, status=None)
         return {'success': False, 'error': f'Database error: {str(e)}'}
     except Exception as e:
         return {'success': False, 'error': f'Unexpected error: {str(e)}'}
+
+def next():
+    """
+    Retrieve the next upcoming task (earliest due date that hasn't passed).
+
+    Returns:
+        dict: {'success': True, 'task': dict} on success (task may be None if no upcoming tasks)
+              {'success': False, 'error': str} on failure
+    """
+    try:
+        with db.get_cursor() as cursor:
+            sql = """
+                SELECT task_id, description, due_date, priority, status, created_at
+                FROM tasks
+                WHERE userid = CURRENT_USER()
+                  AND status = 'pending'
+                  AND due_date >= CURDATE()
+                ORDER BY due_date ASC, priority DESC
+                LIMIT 1
+            """
+            cursor.execute(sql)
+
+            task = cursor.fetchone()
+
+            return {'success': True, 'task': task}
+    except pymysql.Error as e:
+        return {'success': False, 'error': f'Database error: {str(e)}'}
+    except Exception as e:
+        return {'success': False, 'error': f'Unexpected error: {str(e)}'}
