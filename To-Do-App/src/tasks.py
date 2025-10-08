@@ -62,3 +62,75 @@ def add(description, due_date, priority='medium'):
         return {'success': False, 'error': f'Database error: {str(e)}'}
     except Exception as e:
         return {'success': False, 'error': f'Unexpected error: {str(e)}'}
+
+def update(task_id, description=None, due_date=None, priority=None, status=None):
+    """
+    Update an existing task's fields.
+
+    Args:
+        task_id (int): ID of the task to update (required)
+        description (str): New description (optional)
+        due_date (str): New due date in YYYY-MM-DD format (optional)
+        priority (str): New priority - 'low', 'medium', or 'high' (optional)
+        status (str): New status - 'pending' or 'completed' (optional)
+
+    Returns:
+        dict: {'success': True, 'rows_affected': int} on success
+              {'success': False, 'error': str} on failure
+    """
+    # Validation: at least one field must be provided
+    if description is None and due_date is None and priority is None and status is None:
+        return {'success': False, 'error': 'At least one field must be provided for update'}
+
+    # Build dynamic UPDATE query
+    update_fields = []
+    params = []
+
+    if description is not None:
+        if not description.strip():
+            return {'success': False, 'error': 'Description cannot be empty'}
+        update_fields.append('description = %s')
+        params.append(description)
+
+    if due_date is not None:
+        try:
+            datetime.strptime(due_date, '%Y-%m-%d')
+        except ValueError:
+            return {'success': False, 'error': 'Invalid date format. Use YYYY-MM-DD'}
+        update_fields.append('due_date = %s')
+        params.append(due_date)
+
+    if priority is not None:
+        valid_priorities = ['low', 'medium', 'high']
+        if priority not in valid_priorities:
+            return {'success': False, 'error': f'Priority must be one of: {", ".join(valid_priorities)}'}
+        update_fields.append('priority = %s')
+        params.append(priority)
+
+    if status is not None:
+        valid_statuses = ['pending', 'completed']
+        if status not in valid_statuses:
+            return {'success': False, 'error': f'Status must be one of: {", ".join(valid_statuses)}'}
+        update_fields.append('status = %s')
+        params.append(status)
+
+    # Add task_id to params
+    params.append(task_id)
+
+    try:
+        with db.get_cursor() as cursor:
+            sql = f"""
+                UPDATE tasks
+                SET {', '.join(update_fields)}
+                WHERE task_id = %s AND userid = CURRENT_USER()
+            """
+            cursor.execute(sql, params)
+
+            rows_affected = cursor.rowcount
+
+            return {'success': True, 'rows_affected': rows_affected}
+
+    except pymysql.Error as e:
+        return {'success': False, 'error': f'Database error: {str(e)}'}
+    except Exception as e:
+        return {'success': False, 'error': f'Unexpected error: {str(e)}'}
