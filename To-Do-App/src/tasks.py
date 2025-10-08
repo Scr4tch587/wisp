@@ -134,3 +134,35 @@ def update(task_id, description=None, due_date=None, priority=None, status=None)
         return {'success': False, 'error': f'Database error: {str(e)}'}
     except Exception as e:
         return {'success': False, 'error': f'Unexpected error: {str(e)}'}
+
+def delete(task_id):
+    """
+    Delete a task from the database.
+
+    Args:
+        task_id (int): ID of the task to delete (required)
+
+    Returns:
+        dict: {'success': True, 'rows_affected': int} on success
+              {'success': False, 'error': str} on failure
+    """
+    if not task_id:
+        return {'success': False, 'error': 'Task ID is required'}
+
+    try:
+        with db.get_cursor() as cursor:
+            sql = """
+                DELETE FROM tasks
+                WHERE task_id = %s AND userid = CURRENT_USER()
+            """
+            cursor.execute(sql, (task_id,))
+
+            rows_affected = cursor.rowcount
+
+            return {'success': True, 'rows_affected': rows_affected}
+
+    except pymysql.Error as e:
+        return {'success': False, 'error': f'Database error: {str(e)}'}
+    except Exception as e:
+        return {'success': False, 'error': f'Unexpected error: {str(e)}'}
+
