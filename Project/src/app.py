@@ -6,7 +6,7 @@ This module initializes and runs the Flask web server with REST API endpoints.
 
 from flask import Flask, jsonify, request
 from database import db
-from tasks import add, update
+from tasks import add, update, delete, next, today, tomorrow
 import os
 from dotenv import load_dotenv
 
@@ -33,10 +33,10 @@ def home():
             'endpoints': {
                 'add': 'POST /add',
                 'update': 'POST /update',
-                'delete': 'POST /delete (coming soon)',
-                'next': 'GET /next (coming soon)',
-                'today': 'GET /today (coming soon)',
-                'tomorrow': 'GET /tomorrow (coming soon)'
+                'delete': 'POST /delete',
+                'next': 'GET /next',
+                'today': 'GET /today',
+                'tomorrow': 'GET /tomorrow'
             }
         }), 200
     except Exception as e:
@@ -132,6 +132,120 @@ def update_task():
             return jsonify(result), 200
         else:
             return jsonify(result), 400
+
+    except Exception as e:
+        return jsonify({
+            'success': False,
+            'error': f'Unexpected error: {str(e)}'
+        }), 500
+
+
+@app.route('/delete', methods=['POST'])
+def delete_task():
+    """
+    Delete a task.
+
+    Expected JSON body:
+    {
+        "task_id": 123
+    }
+    """
+    try:
+        data = request.get_json()
+
+        if not data:
+            return jsonify({
+                'success': False,
+                'error': 'Request body must be JSON'
+            }), 400
+
+        task_id = data.get('task_id')
+
+        if not task_id:
+            return jsonify({
+                'success': False,
+                'error': 'task_id is required'
+            }), 400
+
+        result = delete(task_id)
+
+        if result['success']:
+            if result['rows_affected'] == 0:
+                return jsonify({
+                    'success': False,
+                    'error': 'Task not found or you do not have permission to delete it'
+                }), 404
+            return jsonify(result), 200
+        else:
+            return jsonify(result), 400
+
+    except Exception as e:
+        return jsonify({
+            'success': False,
+            'error': f'Unexpected error: {str(e)}'
+        }), 500
+
+
+@app.route('/next', methods=['GET'])
+def next_task():
+    """Get the next upcoming task."""
+    try:
+        result = next()
+
+        if result['success']:
+            if result['task'] is None:
+                return jsonify({
+                    'success': True,
+                    'task': None,
+                    'message': 'No upcoming tasks'
+                }), 200
+            return jsonify(result), 200
+        else:
+            return jsonify(result), 500
+
+    except Exception as e:
+        return jsonify({
+            'success': False,
+            'error': f'Unexpected error: {str(e)}'
+        }), 500
+
+
+@app.route('/today', methods=['GET'])
+def today_tasks():
+    """Get all tasks due today."""
+    try:
+        result = today()
+
+        if result['success']:
+            return jsonify({
+                'success': True,
+                'tasks': result['tasks'],
+                'count': len(result['tasks'])
+            }), 200
+        else:
+            return jsonify(result), 500
+
+    except Exception as e:
+        return jsonify({
+            'success': False,
+            'error': f'Unexpected error: {str(e)}'
+        }), 500
+
+
+@app.route('/tomorrow', methods=['GET'])
+def tomorrow_tasks():
+    """Get all tasks due tomorrow."""
+    try:
+        result = tomorrow()
+
+        if result['success']:
+            return jsonify({
+                'success': True,
+                'tasks': result['tasks'],
+                'count': len(result['tasks'])
+            }), 200
+        else:
+            return jsonify(result), 500
 
     except Exception as e:
         return jsonify({

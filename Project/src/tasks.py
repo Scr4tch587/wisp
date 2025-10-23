@@ -135,3 +135,124 @@ def update(task_id, description=None, due_date=None, priority=None, status=None)
         return {'success': False, 'error': f'Database error: {str(e)}'}
     except Exception as e:
         return {'success': False, 'error': f'Unexpected error: {str(e)}'}
+
+
+def delete(task_id):
+    """
+    Delete a task from the database.
+
+    Args:
+        task_id (int): ID of the task to delete (required)
+
+    Returns:
+        dict: {'success': True, 'rows_affected': int} on success
+              {'success': False, 'error': str} on failure
+    """
+    if not task_id:
+        return {'success': False, 'error': 'Task ID is required'}
+
+    try:
+        with db.get_cursor() as cursor:
+            sql = """
+                DELETE FROM tasks
+                WHERE task_id = %s AND userid = CURRENT_USER()
+            """
+            cursor.execute(sql, (task_id,))
+
+            rows_affected = cursor.rowcount
+
+            return {'success': True, 'rows_affected': rows_affected}
+
+    except pymysql.Error as e:
+        return {'success': False, 'error': f'Database error: {str(e)}'}
+    except Exception as e:
+        return {'success': False, 'error': f'Unexpected error: {str(e)}'}
+
+
+def next():
+    """
+    Retrieve the next upcoming task (earliest due date that hasn't passed).
+
+    Returns:
+        dict: {'success': True, 'task': dict} on success (task may be None if no upcoming tasks)
+              {'success': False, 'error': str} on failure
+    """
+    try:
+        with db.get_cursor() as cursor:
+            sql = """
+                SELECT task_id, description, due_date, priority, status, created_at
+                FROM tasks
+                WHERE userid = CURRENT_USER()
+                  AND status = 'pending'
+                  AND due_date >= CURDATE()
+                ORDER BY due_date ASC, priority DESC
+                LIMIT 1
+            """
+            cursor.execute(sql)
+
+            task = cursor.fetchone()
+
+            return {'success': True, 'task': task}
+
+    except pymysql.Error as e:
+        return {'success': False, 'error': f'Database error: {str(e)}'}
+    except Exception as e:
+        return {'success': False, 'error': f'Unexpected error: {str(e)}'}
+
+
+def today():
+    """
+    Retrieve all tasks due today.
+
+    Returns:
+        dict: {'success': True, 'tasks': list} on success (list may be empty)
+              {'success': False, 'error': str} on failure
+    """
+    try:
+        with db.get_cursor() as cursor:
+            sql = """
+                SELECT task_id, description, due_date, priority, status, created_at
+                FROM tasks
+                WHERE userid = CURRENT_USER()
+                  AND due_date = CURDATE()
+                ORDER BY priority DESC, created_at ASC
+            """
+            cursor.execute(sql)
+
+            tasks = cursor.fetchall()
+
+            return {'success': True, 'tasks': tasks}
+
+    except pymysql.Error as e:
+        return {'success': False, 'error': f'Database error: {str(e)}'}
+    except Exception as e:
+        return {'success': False, 'error': f'Unexpected error: {str(e)}'}
+
+
+def tomorrow():
+    """
+    Retrieve all tasks due tomorrow.
+
+    Returns:
+        dict: {'success': True, 'tasks': list} on success (list may be empty)
+              {'success': False, 'error': str} on failure
+    """
+    try:
+        with db.get_cursor() as cursor:
+            sql = """
+                SELECT task_id, description, due_date, priority, status, created_at
+                FROM tasks
+                WHERE userid = CURRENT_USER()
+                  AND due_date = DATE_ADD(CURDATE(), INTERVAL 1 DAY)
+                ORDER BY priority DESC, created_at ASC
+            """
+            cursor.execute(sql)
+
+            tasks = cursor.fetchall()
+
+            return {'success': True, 'tasks': tasks}
+
+    except pymysql.Error as e:
+        return {'success': False, 'error': f'Database error: {str(e)}'}
+    except Exception as e:
+        return {'success': False, 'error': f'Unexpected error: {str(e)}'}
