@@ -160,6 +160,28 @@ def delete(task_id):
             rows_affected = cursor.rowcount
 
             return {'success': True, 'rows_affected': rows_affected}
+def tomorrow():
+    """
+    Retrieve all tasks due tomorrow.
+
+    Returns:
+        dict: {'success': True, 'tasks': list} on success (list may be empty)
+              {'success': False, 'error': str} on failure
+    """
+    try:
+        with db.get_cursor() as cursor:
+            sql = """
+                SELECT task_id, description, due_date, priority, status, created_at
+                FROM tasks
+                WHERE userid = CURRENT_USER()
+                  AND due_date = DATE_ADD(CURDATE(), INTERVAL 1 DAY)
+                ORDER BY priority DESC, created_at ASC
+            """
+            cursor.execute(sql)
+
+            tasks = cursor.fetchall()
+
+            return {'success': True, 'tasks': tasks}
 
     except pymysql.Error as e:
         return {'success': False, 'error': f'Database error: {str(e)}'}
