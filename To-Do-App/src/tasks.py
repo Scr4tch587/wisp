@@ -160,6 +160,11 @@ def delete(task_id):
             rows_affected = cursor.rowcount
 
             return {'success': True, 'rows_affected': rows_affected}
+    except pymysql.Error as e:
+        return {'success': False, 'error': f'Database error: {str(e)}'}
+    except Exception as e:
+        return {'success': False, 'error': f'Unexpected error: {str(e)}'}
+
 def tomorrow():
     """
     Retrieve all tasks due tomorrow.
