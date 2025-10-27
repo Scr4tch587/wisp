@@ -160,11 +160,6 @@ def delete(task_id):
             rows_affected = cursor.rowcount
 
             return {'success': True, 'rows_affected': rows_affected}
-    except pymysql.Error as e:
-        return {'success': False, 'error': f'Database error: {str(e)}'}
-    except Exception as e:
-        return {'success': False, 'error': f'Unexpected error: {str(e)}'}
-
 def tomorrow():
     """
     Retrieve all tasks due tomorrow.
@@ -193,12 +188,12 @@ def tomorrow():
     except Exception as e:
         return {'success': False, 'error': f'Unexpected error: {str(e)}'}
 
-def next():
+def today():
     """
-    Retrieve the next upcoming task (earliest due date that hasn't passed).
+    Retrieve all tasks due today.
 
     Returns:
-        dict: {'success': True, 'task': dict} on success (task may be None if no upcoming tasks)
+        dict: {'success': True, 'tasks': list} on success (list may be empty)
               {'success': False, 'error': str} on failure
     """
     try:
@@ -207,19 +202,16 @@ def next():
                 SELECT task_id, description, due_date, priority, status, created_at
                 FROM tasks
                 WHERE userid = CURRENT_USER()
-                  AND status = 'pending'
-                  AND due_date >= CURDATE()
-                ORDER BY due_date ASC, priority DESC
-                LIMIT 1
+                  AND due_date = CURDATE()
+                ORDER BY priority DESC, created_at ASC
             """
             cursor.execute(sql)
 
-            task = cursor.fetchone()
+            tasks = cursor.fetchall()
 
-            return {'success': True, 'task': task}
+            return {'success': True, 'tasks': tasks}
 
     except pymysql.Error as e:
         return {'success': False, 'error': f'Database error: {str(e)}'}
     except Exception as e:
         return {'success': False, 'error': f'Unexpected error: {str(e)}'}
-
