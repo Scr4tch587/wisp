@@ -82,6 +82,54 @@ Enable users to capture, refine, and organize their ideas in under 5 seconds usi
 
 ## Technical architecture
 
+```mermaid
+graph TB
+    subgraph Mobile["Mobile Client (React Native/Expo)"]
+        direction TB
+        Capture["Voice Capture UI<br/>• Quick access entry<br/>• Live transcription<br/>• Optimistic updates"]
+        Review["Task Review Interface<br/>• Wisp list view<br/>• Confidence indicators<br/>• Voice-based refinement"]
+        LocalState["Local State Management<br/>• React Context/Zustand<br/>• Supabase client<br/>• Offline-first design"]
+        
+        Capture --> LocalState
+        Review --> LocalState
+    end
+    
+    subgraph Backend["Backend API (FastAPI)"]
+        direction TB
+        Routes["HTTP/WebSocket Endpoints<br/>• POST /capture<br/>• POST /refine<br/>• GET/PUT/DELETE /wisps<br/>• POST /send-to-notion"]
+        Services["Service Layer<br/>• Audio processing<br/>• AI orchestration<br/>• Prompt engineering<br/>• MCP client management"]
+        
+        Routes --> Services
+    end
+    
+    subgraph AILayer["AI Service Layer"]
+        AI["OpenAI Realtime API<br/>or<br/>Google Gemini Live<br/><br/>• Speech-to-text<br/>• Task parsing<br/>• Conversation management"]
+    end
+    
+    subgraph MCPLayer["MCP Integration Layer"]
+        direction LR
+        NotionMCP["Notion MCP Server"]
+        AtlassianMCP["Atlassian MCP<br/>(stretch)"]
+        
+        NotionMCP --> NotionAPI["Notion API"]
+        AtlassianMCP --> JiraAPI["Jira API"]
+    end
+    
+    DB[("Supabase PostgreSQL<br/><br/>• Wisps table<br/>• User preferences<br/>• Sync state")]
+    
+    Mobile <-->|"HTTP/WebSocket"| Backend
+    LocalState -.->|"Real-time sync"| DB
+    Services --> AI
+    Services --> MCPLayer
+    Services --> DB
+    
+    style Mobile fill:#e3f2fd,stroke:#1976d2,stroke-width:2px
+    style Backend fill:#fff3e0,stroke:#f57c00,stroke-width:2px
+    style AILayer fill:#f3e5f5,stroke:#7b1fa2,stroke-width:2px
+    style MCPLayer fill:#e8f5e9,stroke:#388e3c,stroke-width:2px
+    style DB fill:#fff9c4,stroke:#f9a825,stroke-width:2px
+```
+
 ### System Components
 
 ```
@@ -362,5 +410,51 @@ main (protected, only accepts MRs from develop)
 **Submission Date**: [Insert Date]
 
 ---
+
+## Appendix A: Technical References
+
+### Key Technologies & Documentation
+- **React Native/Expo**: https://docs.expo.dev
+- **FastAPI**: https://fastapi.tiangolo.com
+- **OpenAI Realtime API**: https://platform.openai.com/docs/guides/realtime
+- **Google Gemini Live**: https://ai.google.dev/gemini-api/docs/live
+- **Model Context Protocol**: https://modelcontextprotocol.io
+- **Notion API**: https://developers.notion.com
+- **Supabase**: https://supabase.com/docs
+
+### Architecture Influences
+- **Microservices Pattern**: Each component (mobile, backend, AI, MCP) is independently deployable
+- **API Gateway Pattern**: Backend acts as gateway orchestrating downstream services
+- **CQRS Lite**: Separation of capture (write) and review (read) concerns
+- **Event-Driven**: Voice capture triggers pipeline of async operations
+
+---
+
+## Appendix B: Example User Flow
+
+**Scenario**: Sarah is walking to class and remembers she needs to schedule office hours with her professor.
+
+1. **Capture** (5 seconds):
+   - Pulls out phone, taps Wisp quick-access button
+   - Says: "Remind me to email Professor Chen about office hours tomorrow before 2pm"
+   - Sees transcription appear live, taps "Done"
+
+2. **Parse** (2 seconds):
+   - AI analyzes: identifies task ("Email Professor Chen"), deadline (tomorrow 2pm), context (office hours)
+   - Generates primary interpretation + backup if name is ambiguous
+
+3. **Review** (Optional, 10 seconds):
+   - Sarah sees: "Email Professor Chen re: office hours — Due: Tomorrow 2:00 PM"
+   - Looks good, taps "Send to Notion"
+
+4. **Integration** (3 seconds):
+   - Wisp calls MCP → Notion
+   - Creates entry in Sarah's "University Tasks" database
+   - Sets deadline, adds note with original transcript
+
+**Result**: Sarah's idea captured in <20 seconds with zero typing. Task now in her Notion workflow, won't be forgotten.
+
+---
+
 (End of charter)
 
