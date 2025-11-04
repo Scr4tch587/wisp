@@ -406,8 +406,8 @@ main (protected, only accepts MRs from develop)
 ---
 
 **Project Name**: Wisp  
-**Team**: [Your Team Name]  
-**Submission Date**: [Insert Date]
+**Team**: Project Team 2
+**Submission Date**: TBD December
 
 ---
 
