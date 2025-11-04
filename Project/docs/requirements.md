@@ -1,7 +1,7 @@
 # Wisp — Requirements Specification
 
 **Version**: 1.0  
-**Last Updated**: [Date]  
+**Last Updated**: 2025/11/04 
 **Status**: Draft  
 **Project**: Wisp - AI-Powered Voice-First Idea Capture System
 
