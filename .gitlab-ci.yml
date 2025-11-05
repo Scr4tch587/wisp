@@ -1,5 +1,5 @@
 # GitLab CI/CD pipeline for building and deploying the backend to EC2.
-
+# FIXME: SWITCH CI CD TO WORK SOLELY ON MAIN BRANCH RATHER THAN TEST BRANCH
 stages:
   - build
   - deploy
@@ -48,7 +48,14 @@ deploy_backend:
     - chmod 644 ~/.ssh/known_hosts
   script:
     - |
-      ssh "$EC2_USER@$EC2_HOST" "GITLAB_PAT=${GITLAB_PAT} bash -s" <<'ENDSSH'
+      ssh "$EC2_USER@$EC2_HOST" \
+        "GITLAB_PAT='${GITLAB_PAT}' \
+         CI_REGISTRY_USER='${CI_REGISTRY_USER}' \
+         CI_REGISTRY_PASSWORD='${CI_REGISTRY_PASSWORD}' \
+         CI_REGISTRY='${CI_REGISTRY}' \
+         CI_REGISTRY_IMAGE='${CI_REGISTRY_IMAGE}' \
+         DOCKER_IMAGE_TAG='${DOCKER_IMAGE_TAG}' \
+         bash -s" <<'ENDSSH'
         set -e
 
         PROJ_DIR="/home/ec2-user/project_team_2"
