@@ -15,6 +15,7 @@ async def get_all_wisps():
     return []
 
 
+
 @router.get("/{wisp_id}", response_model=WispResponse)
 async def get_wisp(wisp_id: str):
     """
