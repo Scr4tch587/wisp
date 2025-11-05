@@ -64,7 +64,8 @@ deploy_backend:
           git clone "$GIT_URL" "$PROJ_DIR"
         else
           echo "Repository exists. Pulling latest changes..."
-          cd "$PROJ_DIR"
+          cd "${PROJ_DIR}"
+          git remote set-url origin "$GIT_URL"
           git pull
         fi
 
