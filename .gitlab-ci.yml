@@ -1,35 +1,8 @@
-# GitLab CI/CD pipeline for building and deploying the backend to EC2.
-#
-# This pipeline has two stages:
-# 1. build_backend: Builds a Docker image of the backend application and pushes it
-#    to the GitLab Container Registry. This job only runs on commits to the 'main'
-#    branch that include changes in the 'Project/src/backend/' directory.
-#
-# 2. deploy_backend: Deploys the new Docker image to your EC2 instance. It uses SSH
-#    to connect to the server, pulls the latest image, and restarts the service
-#    using docker-compose. This job runs after 'build_backend' succeeds.
-#
-# Required GitLab CI/CD Variables (set in your project's Settings > CI/CD > Variables):
-# - EC2_HOST: The public IP address or domain name of your EC2 instance.
-# - EC2_USER: The username for SSH access to your EC2 instance (e.g., 'ubuntu', 'ec2-user').
-# - EC2_SSH_KEY: The private SSH key (the content of the .pem file) for your EC2 instance.
-#
-# IMPORTANT:
-# 1. Update your 'Project/src/backend/docker-compose.yml' to use variables for the image name.
-#    Example:
-#    services:
-#      backend:
-#        image: ${CI_REGISTRY_IMAGE}/wisp-backend:${DOCKER_IMAGE_TAG}
-#
-# 2. Change the path in the deploy_backend script to match your project's location on the EC2 server.
-#    Current path: 'cd /home/ubuntu/project_team_2/Project/src/backend'
-
 stages:
   - build
   - deploy
 
 variables:
-  # Using the commit SHA for a unique and traceable image tag.
   DOCKER_IMAGE_TAG: $CI_COMMIT_SHORT_SHA
   BACKEND_DIR: Project/src/backend
 
@@ -39,11 +12,9 @@ build_backend:
   services:
     - docker:20.10.16-dind
   before_script:
-    # $CI_REGISTRY_USER, $CI_REGISTRY_PASSWORD, and $CI_REGISTRY are predefined GitLab variables.
     - echo "Logging into GitLab Container Registry..."
     - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
   script:
-    - 'echo "DEBUG: GITLAB_PAT is set: ${GITLAB_PAT:+YES}"'
     - echo "Building Docker image..."
     - |
       docker build \
