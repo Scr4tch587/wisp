@@ -1,5 +1,22 @@
 # GitLab CI/CD pipeline for building and deploying the backend to EC2.
 # FIXME: SWITCH CI CD TO WORK SOLELY ON MAIN BRANCH RATHER THAN TEST BRANCH
+# --- CI/CD Pipeline Documentation ---
+#
+# MANUAL SETUP REQUIRED FOR .env FILE:
+# This pipeline successfully deploys the backend application, but it requires
+# a '.env' file to be present on the target EC2 server at the following location:
+# /home/ec2-user/project_team_2/Project/src/backend/.env
+#
+# To create this file for the first time, SSH into the EC2 server and run:
+# cp /home/ec2-user/project_team_2/Project/src/backend/.env.example /home/ec2-user/project_team_2/Project/src/backend/.env
+#
+# NOTE: This file contains environment-specific configuration and secrets.
+# For now, it must be managed manually on the server. A more advanced setup
+# would involve storing these variables securely in GitLab's CI/CD settings
+# and generating the .env file during the deployment script.
+#
+# --- End of Documentation ---
+
 stages:
   - build
   - deploy
@@ -28,9 +45,8 @@ build_backend:
     - echo "Pushing Docker image to registry..."
     - docker push "$CI_REGISTRY_IMAGE/wisp-backend:$DOCKER_IMAGE_TAG"
   rules:
-    - if: $CI_COMMIT_BRANCH == "initial-application-setup" && $CI_PIPELINE_SOURCE == "push"
-      changes:
-        - Project/src/backend/**/*
+    # This job runs on any push to the main branch.
+    - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "push"
 
 deploy_backend:
   stage: deploy
@@ -87,6 +103,6 @@ deploy_backend:
         docker-compose up -d --force-recreate
       ENDSSH
   rules:
-    - if: $CI_COMMIT_BRANCH == "initial-application-setup" && $CI_PIPELINE_SOURCE == "push"
+    - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "push"
       needs: [build_backend]
       when: on_success
