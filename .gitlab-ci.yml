@@ -61,53 +61,36 @@ build_backend:
 
 deploy_backend:
   stage: deploy
-  image: alpine:latest
-  before_script:
-    - command -v ssh-agent >/dev/null || ( echo "Installing openssh-client..." && apk add --update --no-cache openssh-client )
-    - eval $(ssh-agent -s)
-    # Decode the base64 encoded SSH key, save it to a temporary file,
-    # set permissions, and then add it to the ssh-agent.
-    - echo "$EC2_SSH_KEY" | base64 -d > /tmp/ec2_key
-    - chmod 600 /tmp/ec2_key
-    - ssh-add /tmp/ec2_key
-    - mkdir -p ~/.ssh
-    - chmod 700 ~/.ssh
-    - echo "Scanning EC2 host key..."
-    - ssh-keyscan "$EC2_HOST" >> ~/.ssh/known_hosts
-    - chmod 644 ~/.ssh/known_hosts
   script:
-    - |
-      ssh "$EC2_USER@$EC2_HOST" "
-        set -e
-        PROJ_DIR="/home/ubuntu/project_team_2"
-        BACKEND_DIR=\"${PROJ_DIR}/Project/src/backend\"
-        GIT_URL=\"https://w259yang:${GITLAB_PAT}@git.uwaterloo.ca/se101-fall2025/projects/project_team_2.git\"
+    - echo "Runner is on the deployment machine. No SSH needed. Running commands directly."
+    - set -e
+    - PROJ_DIR="/home/ubuntu/project_team_2"
+    - BACKEND_DIR="${PROJ_DIR}/Project/src/backend"
+    - GIT_URL="https://w259yang:${GITLAB_PAT}@git.uwaterloo.ca/se101-fall2025/projects/project_team_2.git"
 
-        echo '--- Setting up repository on EC2 ---'
-        if [ ! -d \"${PROJ_DIR}/.git\" ]; then
-          echo \"Cloning repository for the first time...\"
-          echo "DEBUG: Cloning from $GIT_URL PAT hidden"
-          git clone \"${GIT_URL}\" \"${PROJ_DIR}\"
-        else
-          echo \"Repository exists. Pulling latest changes...\"
-          cd \"${PROJ_DIR}\"
-          git pull
-        fi
+    - echo '--- Setting up repository ---'
+    - if [ ! -d "${PROJ_DIR}/.git" ]; then
+        echo "Cloning repository for the first time..."
+        git clone "${GIT_URL}" "${PROJ_DIR}"
+    else
+        echo "Repository exists. Pulling latest changes..."
+        cd "${PROJ_DIR}"
+        git pull
+    fi
 
-        echo '--- Deploying new backend version ---'
-        cd \"${BACKEND_DIR}\"
+    - echo '--- Deploying new backend version ---'
+    - cd "${BACKEND_DIR}"
 
-        echo 'Logging into GitLab Container Registry...'
-        docker login -u \"${CI_REGISTRY_USER}\" -p \"${CI_REGISTRY_PASSWORD}\" \"${CI_REGISTRY}\"
+    - echo 'Logging into GitLab Container Registry...'
+    - docker login -u "${CI_REGISTRY_USER}" -p "${CI_REGISTRY_PASSWORD}" "${CI_REGISTRY}"
 
-        echo 'Pulling new Docker image...'
-        docker pull \"${CI_REGISTRY_IMAGE}/wisp-backend:${DOCKER_IMAGE_TAG}\"
+    - echo 'Pulling new Docker image...'
+    - docker pull "${CI_REGISTRY_IMAGE}/wisp-backend:${DOCKER_IMAGE_TAG}"
 
-        echo 'Restarting services with docker-compose...'
-        export DOCKER_IMAGE_TAG=${DOCKER_IMAGE_TAG}
-        export CI_REGISTRY_IMAGE=${CI_REGISTRY_IMAGE}
-        docker-compose up -d --force-recreate
-      "
+    - echo 'Restarting services with docker-compose...'
+    - export DOCKER_IMAGE_TAG=${DOCKER_IMAGE_TAG}
+    - export CI_REGISTRY_IMAGE=${CI_REGISTRY_IMAGE}
+    - docker-compose up -d --force-recreate
   rules:
     # This job runs only after the build job succeeds on the initial-application-setup branch.
     # FIXME: CHANGE THIS BACK TO MAIN AFTER TESTING
