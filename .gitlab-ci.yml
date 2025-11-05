@@ -41,7 +41,7 @@ run_tests:
     - cd $BACKEND_DIR && pip install -r requirements.txt
   script:
     - echo "Running tests from $TESTS_DIR..."
-    - cd $TESTS_DIR
+    - cd $CI_PROJECT_DIR/$TESTS_DIR
     - pytest -v --cov --cov-report=term-missing
   rules:
     # Run tests on all branches, not just main
