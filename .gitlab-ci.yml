@@ -64,8 +64,11 @@ deploy_backend:
   before_script:
     - 'command -v ssh-agent >/dev/null || ( echo "Installing openssh-client..." && apk add --update --no-cache openssh-client )'
     - eval $(ssh-agent -s)
-    # Decode the base64 encoded SSH key and add it to the ssh-agent
-    - echo "$EC2_SSH_KEY" | base64 -d | ssh-add -
+    # Decode the base64 encoded SSH key, save it to a temporary file,
+    # set permissions, and then add it to the ssh-agent.
+    - echo "$EC2_SSH_KEY" | base64 -d > /tmp/ec2_key
+    - chmod 600 /tmp/ec2_key
+    - ssh-add /tmp/ec2_key
     - mkdir -p ~/.ssh
     - chmod 700 ~/.ssh
     # Add the EC2 host's public key to known_hosts to avoid interactive prompts
