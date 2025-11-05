@@ -54,10 +54,8 @@ build_backend:
     - echo "Pushing Docker image to registry..."
     - docker push "$CI_REGISTRY_IMAGE/wisp-backend:$DOCKER_IMAGE_TAG"
   rules:
-    # This job runs only when there are changes in the backend code on the initial-application-setup branch.
+    # This job runs on any push to the initial-application-setup branch.
     - if: $CI_COMMIT_BRANCH == "initial-application-setup" && $CI_PIPELINE_SOURCE == "push"
-      changes:
-        - Project/src/backend/**/*
 
 deploy_backend:
   stage: deploy
