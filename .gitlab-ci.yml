@@ -66,7 +66,9 @@ deploy_backend:
           echo "Repository exists. Pulling latest changes..."
           cd "${PROJ_DIR}"
           git remote set-url origin "$GIT_URL"
-          git pull
+          git fetch origin
+          git checkout initial-application-setup
+          git pull origin initial-application-setup
         fi
 
         echo "--- Deploying new backend version ---"
