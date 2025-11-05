@@ -119,3 +119,4 @@ deploy_backend:
     - if: $CI_COMMIT_BRANCH == "initial-application-setup" && $CI_PIPELINE_SOURCE == "push"
       needs: [build_backend]
       when: on_success
+
