@@ -106,6 +106,7 @@ deploy_backend:
       "
   rules:
     # This job runs only after the build job succeeds on the initial-application-setup branch.
+    # FIXME: CHANGE THIS BACK TO MAIN AFTER TESTING
     - if: $CI_COMMIT_BRANCH == "initial-application-setup" && $CI_PIPELINE_SOURCE == "push"
       needs: [build_backend]
       when: on_success
