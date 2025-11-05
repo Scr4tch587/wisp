@@ -1,8 +1,11 @@
+# GitLab CI/CD pipeline for building and deploying the backend to EC2.
+
 stages:
   - build
   - deploy
 
 variables:
+  # Using the commit SHA for a unique and traceable image tag.
   DOCKER_IMAGE_TAG: $CI_COMMIT_SHORT_SHA
   BACKEND_DIR: Project/src/backend
 
@@ -25,44 +28,52 @@ build_backend:
     - echo "Pushing Docker image to registry..."
     - docker push "$CI_REGISTRY_IMAGE/wisp-backend:$DOCKER_IMAGE_TAG"
   rules:
-    # This job runs on any push to the initial-application-setup branch.
     - if: $CI_COMMIT_BRANCH == "initial-application-setup" && $CI_PIPELINE_SOURCE == "push"
+      changes:
+        - Project/src/backend/**/*
 
 deploy_backend:
   stage: deploy
+  image: alpine:latest
+  before_script:
+    - command -v ssh-agent >/dev/null || ( echo "Installing openssh-client..." && apk add --update --no-cache openssh-client )
+    - eval $(ssh-agent -s)
+    - echo "$EC2_SSH_KEY" | base64 -d > /tmp/ec2_key
+    - chmod 600 /tmp/ec2_key
+    - ssh-add /tmp/ec2_key
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - echo "Scanning EC2 host key..."
+    - ssh-keyscan "$EC2_HOST" >> ~/.ssh/known_hosts
+    - chmod 644 ~/.ssh/known_hosts
   script:
-    - echo "Runner is on the deployment machine. No SSH needed. Running commands directly."
-    - set -e
-    - PROJ_DIR="/home/ubuntu/project_team_2"
-    - BACKEND_DIR="${PROJ_DIR}/Project/src/backend"
-    - GIT_URL="https://w259yang:${GITLAB_PAT}@git.uwaterloo.ca/se101-fall2025/projects/project_team_2.git"
+    - |
+      ssh "$EC2_USER@$EC2_HOST" "GITLAB_PAT=${GITLAB_PAT} bash -s" <<'ENDSSH'
+set -e
 
-    - echo '--- Setting up repository ---'
-    - if [ ! -d "${PROJ_DIR}/.git" ]; then
-        echo "Cloning repository for the first time..."
-        git clone "${GIT_URL}" "${PROJ_DIR}"
-    else
-        echo "Repository exists. Pulling latest changes..."
-        cd "${PROJ_DIR}"
-        git pull
-    fi
+PROJ_DIR="/home/ubuntu/project_team_2"
+BACKEND_DIR="${PROJ_DIR}/Project/src/backend"
+GIT_URL="https://w259yang:${GITLAB_PAT}@git.uwaterloo.ca/se101-fall2025/projects/project_team_2.git"
 
-    - echo '--- Deploying new backend version ---'
-    - cd "${BACKEND_DIR}"
+echo "--- Setting up repository on EC2 ---"
+if [ ! -d "${PROJ_DIR}/.git" ]; then
+  echo "Cloning repository for the first time..."
+  git clone "$GIT_URL" "$PROJ_DIR"
+else
+  echo "Repository exists. Pulling latest changes..."
+  cd "$PROJ_DIR"
+  git pull
+fi
 
-    - echo 'Logging into GitLab Container Registry...'
-    - docker login -u "${CI_REGISTRY_USER}" -p "${CI_REGISTRY_PASSWORD}" "${CI_REGISTRY}"
-
-    - echo 'Pulling new Docker image...'
-    - docker pull "${CI_REGISTRY_IMAGE}/wisp-backend:${DOCKER_IMAGE_TAG}"
-
-    - echo 'Restarting services with docker-compose...'
-    - export DOCKER_IMAGE_TAG=${DOCKER_IMAGE_TAG}
-    - export CI_REGISTRY_IMAGE=${CI_REGISTRY_IMAGE}
-    - docker-compose up -d --force-recreate
+echo "--- Deploying new backend version ---"
+cd "$BACKEND_DIR"
+docker login -u "${CI_REGISTRY_USER}" -p "${CI_REGISTRY_PASSWORD}" "${CI_REGISTRY}"
+docker pull "${CI_REGISTRY_IMAGE}/wisp-backend:${DOCKER_IMAGE_TAG}"
+export DOCKER_IMAGE_TAG=${DOCKER_IMAGE_TAG}
+export CI_REGISTRY_IMAGE=${CI_REGISTRY_IMAGE}
+docker-compose up -d --force-recreate
+ENDSSH
   rules:
-    # This job runs only after the build job succeeds on the initial-application-setup branch.
-    # FIXME: CHANGE THIS BACK TO MAIN AFTER TESTING
     - if: $CI_COMMIT_BRANCH == "initial-application-setup" && $CI_PIPELINE_SOURCE == "push"
       needs: [build_backend]
       when: on_success
