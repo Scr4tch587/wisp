@@ -36,22 +36,16 @@ run_tests:
     - echo "Upgrading pip to latest version..."
     - pip install --upgrade pip
     - echo "Installing test dependencies..."
-    - pip install pytest pytest-cov
+    - pip install pytest
     # Install backend dependencies needed for tests
     - cd $BACKEND_DIR && pip install -r requirements.txt
   script:
     - echo "Running tests from $TESTS_DIR..."
     - cd $CI_PROJECT_DIR/$TESTS_DIR
-    - pytest -v --cov --cov-report=term-missing
+    - pytest -v
   rules:
     # Run tests on all branches, not just main
     - if: $CI_PIPELINE_SOURCE == "push"
-  artifacts:
-    reports:
-      coverage_report:
-        coverage_format: cobertura
-        path: $TESTS_DIR/coverage.xml
-    when: always
 
 build_backend:
   stage: build
