@@ -1,0 +1,112 @@
+# GitLab CI/CD pipeline for building and deploying the backend to EC2.
+#
+# This pipeline has two stages:
+# 1. build_backend: Builds a Docker image of the backend application and pushes it
+#    to the GitLab Container Registry. This job only runs on commits to the 'main'
+#    branch that include changes in the 'Project/src/backend/' directory.
+#
+# 2. deploy_backend: Deploys the new Docker image to your EC2 instance. It uses SSH
+#    to connect to the server, pulls the latest image, and restarts the service
+#    using docker-compose. This job runs after 'build_backend' succeeds.
+#
+# Required GitLab CI/CD Variables (set in your project's Settings > CI/CD > Variables):
+# - EC2_HOST: The public IP address or domain name of your EC2 instance.
+# - EC2_USER: The username for SSH access to your EC2 instance (e.g., 'ubuntu', 'ec2-user').
+# - EC2_SSH_KEY: The private SSH key (the content of the .pem file) for your EC2 instance.
+#
+# IMPORTANT:
+# 1. Update your 'Project/src/backend/docker-compose.yml' to use variables for the image name.
+#    Example:
+#    services:
+#      backend:
+#        image: ${CI_REGISTRY_IMAGE}/wisp-backend:${DOCKER_IMAGE_TAG}
+#
+# 2. Change the path in the deploy_backend script to match your project's location on the EC2 server.
+#    Current path: 'cd /home/ubuntu/project_team_2/Project/src/backend'
+
+stages:
+  - build
+  - deploy
+
+variables:
+  # Using the commit SHA for a unique and traceable image tag.
+  DOCKER_IMAGE_TAG: $CI_COMMIT_SHORT_SHA
+  BACKEND_DIR: Project/src/backend
+
+build_backend:
+  stage: build
+  image: docker:20.10.16
+  services:
+    - docker:20.10.16-dind
+  before_script:
+    # $CI_REGISTRY_USER, $CI_REGISTRY_PASSWORD, and $CI_REGISTRY are predefined GitLab variables.
+    - echo "Logging into GitLab Container Registry..."
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+  script:
+    - echo "Building Docker image..."
+    - |
+      docker build \
+        --pull \
+        -t "$CI_REGISTRY_IMAGE/wisp-backend:$DOCKER_IMAGE_TAG" \
+        -f "$BACKEND_DIR/Dockerfile" \
+        "$BACKEND_DIR"
+    - echo "Pushing Docker image to registry..."
+    - docker push "$CI_REGISTRY_IMAGE/wisp-backend:$DOCKER_IMAGE_TAG"
+  rules:
+    # This job runs only when there are changes in the backend code on the initial-application-setup branch.
+    - if: '$CI_COMMIT_BRANCH == "initial-application-setup" && CI_PIPELINE_SOURCE == "push"'
+      changes:
+        - Project/src/backend/**/*
+
+deploy_backend:
+  stage: deploy
+  image: alpine:latest
+  before_script:
+    - 'command -v ssh-agent >/dev/null || ( echo "Installing openssh-client..." && apk add --update --no-cache openssh-client )'
+    - eval $(ssh-agent -s)
+    # Decode the base64 encoded SSH key and add it to the ssh-agent
+    - echo "$EC2_SSH_KEY" | base64 -d | ssh-add -
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    # Add the EC2 host's public key to known_hosts to avoid interactive prompts
+    - echo "Scanning EC2 host key..."
+    - ssh-keyscan "$EC2_HOST" >> ~/.ssh/known_hosts
+    - chmod 644 ~/.ssh/known_hosts
+  script:
+    - |
+      ssh "$EC2_USER@$EC2_HOST" "
+        set -e
+        PROJ_DIR="/home/ubuntu/project_team_2"
+        BACKEND_DIR=\"${PROJ_DIR}/Project/src/backend\"
+        GIT_URL=\"https://w259yang:${GITLAB_PAT}@git.uwaterloo.ca/se101-fall2025/projects/project_team_2.git\"
+
+        echo '--- Setting up repository on EC2 ---'
+        if [ ! -d \"${PROJ_DIR}/.git\" ]; then
+          echo \"Cloning repository for the first time...\"
+          git clone \"${GIT_URL}\" \"${PROJ_DIR}\"
+        else
+          echo \"Repository exists. Pulling latest changes...\"
+          cd \"${PROJ_DIR}\"
+          git pull
+        fi
+
+        echo '--- Deploying new backend version ---'
+        cd \"${BACKEND_DIR}\"
+
+        echo 'Logging into GitLab Container Registry...'
+        docker login -u \"${CI_REGISTRY_USER}\" -p \"${CI_REGISTRY_PASSWORD}\" \"${CI_REGISTRY}\"
+
+        echo 'Pulling new Docker image...'
+        docker pull \"${CI_REGISTRY_IMAGE}/wisp-backend:${DOCKER_IMAGE_TAG}\"
+
+        echo 'Restarting services with docker-compose...'
+        export DOCKER_IMAGE_TAG=${DOCKER_IMAGE_TAG}
+        export CI_REGISTRY_IMAGE=${CI_REGISTRY_IMAGE}
+        docker-compose up -d --force-recreate
+      "
+  rules:
+    # This job runs only after the build job succeeds on the initial-application-setup branch.
+    # FIXME: CHANGE BACK TO main AFTER TESTING
+    - if: '$CI_COMMIT_BRANCH == "initial-application-setup" && $CI_PIPELINE_SOURCE == "push"'
+      needs: [build_backend]
+      when: on_success
