@@ -39,7 +39,7 @@ build_backend:
   services:
     - docker:20.10.16-dind
   tags:
-    - raspberrypi
+    - pi
   before_script:
     # $CI_REGISTRY_USER, $CI_REGISTRY_PASSWORD, and $CI_REGISTRY are predefined GitLab variables.
     - echo "Logging into GitLab Container Registry..."
@@ -64,7 +64,7 @@ deploy_backend:
   stage: deploy
   image: alpine:latest
   tags:
-    - raspberrypi
+    - pi
   before_script:
     - 'command -v ssh-agent >/dev/null || ( echo "Installing openssh-client..." && apk add --update --no-cache openssh-client )'
     - eval $(ssh-agent -s)
