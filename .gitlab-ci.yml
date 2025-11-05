@@ -55,6 +55,9 @@ deploy_backend:
         BACKEND_DIR="${PROJ_DIR}/Project/src/backend"
         GIT_URL="https://w259yang:${GITLAB_PAT}@git.uwaterloo.ca/se101-fall2025/projects/project_team_2.git"
 
+        # Add the repository directory to git's safe list
+        git config --global --add safe.directory "${PROJ_DIR}"
+
         echo "--- Setting up repository on EC2 ---"
         if [ ! -d "${PROJ_DIR}/.git" ]; then
           echo "Cloning repository for the first time..."
