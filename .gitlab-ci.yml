@@ -18,6 +18,7 @@
 # --- End of Documentation ---
 
 stages:
+  - test
   - build
   - deploy
 
@@ -25,6 +26,30 @@ variables:
   # Using the commit SHA for a unique and traceable image tag.
   DOCKER_IMAGE_TAG: $CI_COMMIT_SHORT_SHA
   BACKEND_DIR: Project/src/backend
+  TESTS_DIR: Project/tests
+
+# Run all tests from Project/src/tests
+run_tests:
+  stage: test
+  image: python:3.11-slim
+  before_script:
+    - echo "Installing test dependencies..."
+    - pip install pytest pytest-cov
+    # Install backend dependencies needed for tests
+    - cd $BACKEND_DIR && pip install -r requirements.txt
+  script:
+    - echo "Running tests from $TESTS_DIR..."
+    - cd $TESTS_DIR
+    - pytest -v --cov --cov-report=term-missing
+  rules:
+    # Run tests on all branches, not just main
+    - if: $CI_PIPELINE_SOURCE == "push"
+  artifacts:
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: $TESTS_DIR/coverage.xml
+    when: always
 
 build_backend:
   stage: build
