@@ -1,0 +1,129 @@
+# GitLab CI/CD pipeline for building and deploying the backend to EC2.
+# FIXME: SWITCH CI CD TO WORK SOLELY ON MAIN BRANCH RATHER THAN TEST BRANCH
+# --- CI/CD Pipeline Documentation ---
+#
+# MANUAL SETUP REQUIRED FOR .env FILE:
+# This pipeline successfully deploys the backend application, but it requires
+# a '.env' file to be present on the target EC2 server at the following location:
+# /home/ec2-user/project_team_2/Project/src/backend/.env
+#
+# To create this file for the first time, SSH into the EC2 server and run:
+# cp /home/ec2-user/project_team_2/Project/src/backend/.env.example /home/ec2-user/project_team_2/Project/src/backend/.env
+#
+# NOTE: This file contains environment-specific configuration and secrets.
+# For now, it must be managed manually on the server. A more advanced setup
+# would involve storing these variables securely in GitLab's CI/CD settings
+# and generating the .env file during the deployment script.
+#
+# --- End of Documentation ---
+
+stages:
+  - test
+  - build
+  - deploy
+
+variables:
+  # Using the commit SHA for a unique and traceable image tag.
+  DOCKER_IMAGE_TAG: $CI_COMMIT_SHORT_SHA
+  BACKEND_DIR: Project/src/backend
+  TESTS_DIR: Project/tests
+
+# Run all tests from Project/src/tests
+run_tests:
+  stage: test
+  image: python:3.14-slim
+  before_script:
+    - echo "Upgrading pip to latest version..."
+    - pip install --upgrade pip
+    - echo "Installing test dependencies..."
+    - pip install pytest
+    # Install backend dependencies needed for tests
+    - cd $BACKEND_DIR && pip install -r requirements.txt
+  script:
+    - echo "Running tests from $TESTS_DIR..."
+    - cd $CI_PROJECT_DIR/$TESTS_DIR
+    - pytest -v
+  rules:
+    # Run tests on all branches, not just main
+    - if: $CI_PIPELINE_SOURCE == "push"
+
+build_backend:
+  stage: build
+  image: docker:20.10.16
+  services:
+    - docker:20.10.16-dind
+  before_script:
+    - echo "Logging into GitLab Container Registry..."
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+  script:
+    - echo "Building Docker image..."
+    - |
+      docker build \
+        --pull \
+        -t "$CI_REGISTRY_IMAGE/wisp-backend:$DOCKER_IMAGE_TAG" \
+        -f "$BACKEND_DIR/Dockerfile" \
+        "$BACKEND_DIR"
+    - echo "Pushing Docker image to registry..."
+    - docker push "$CI_REGISTRY_IMAGE/wisp-backend:$DOCKER_IMAGE_TAG"
+  rules:
+    # This job runs on any push to the main branch.
+    - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "push"
+
+deploy_backend:
+  stage: deploy
+  image: alpine:latest
+  before_script:
+    - command -v ssh-agent >/dev/null || ( echo "Installing openssh-client..." && apk add --update --no-cache openssh-client )
+    - eval $(ssh-agent -s)
+    - echo "$EC2_SSH_KEY" | base64 -d > /tmp/ec2_key
+    - chmod 600 /tmp/ec2_key
+    - ssh-add /tmp/ec2_key
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - echo "Scanning EC2 host key..."
+    - ssh-keyscan "$EC2_HOST" >> ~/.ssh/known_hosts
+    - chmod 644 ~/.ssh/known_hosts
+  script:
+    - |
+      ssh "$EC2_USER@$EC2_HOST" \
+        "GITLAB_PAT='${GITLAB_PAT}' \
+         CI_REGISTRY_USER='${CI_REGISTRY_USER}' \
+         CI_REGISTRY_PASSWORD='${CI_REGISTRY_PASSWORD}' \
+         CI_REGISTRY='${CI_REGISTRY}' \
+         CI_REGISTRY_IMAGE='${CI_REGISTRY_IMAGE}' \
+         DOCKER_IMAGE_TAG='${DOCKER_IMAGE_TAG}' \
+         bash -s" <<'ENDSSH'
+        set -e
+
+        PROJ_DIR="/home/ec2-user/project_team_2"
+        BACKEND_DIR="${PROJ_DIR}/Project/src/backend"
+        GIT_URL="https://w259yang:${GITLAB_PAT}@git.uwaterloo.ca/se101-fall2025/projects/project_team_2.git"
+
+        # Add the repository directory to git's safe list
+        git config --global --add safe.directory "${PROJ_DIR}"
+
+        echo "--- Setting up repository on EC2 ---"
+        if [ ! -d "${PROJ_DIR}/.git" ]; then
+          echo "Cloning repository for the first time..."
+          git clone "$GIT_URL" "$PROJ_DIR"
+        else
+          echo "Repository exists. Pulling latest changes..."
+          cd "${PROJ_DIR}"
+          git remote set-url origin "$GIT_URL"
+          git fetch origin
+          git checkout initial-application-setup
+          git pull origin initial-application-setup
+        fi
+
+        echo "--- Deploying new backend version ---"
+        cd "$BACKEND_DIR"
+        docker login -u "${CI_REGISTRY_USER}" -p "${CI_REGISTRY_PASSWORD}" "${CI_REGISTRY}"
+        docker pull "${CI_REGISTRY_IMAGE}/wisp-backend:${DOCKER_IMAGE_TAG}"
+        export DOCKER_IMAGE_TAG=${DOCKER_IMAGE_TAG}
+        export CI_REGISTRY_IMAGE=${CI_REGISTRY_IMAGE}
+        docker-compose up -d --force-recreate
+      ENDSSH
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "push"
+      needs: [build_backend]
+      when: on_success
