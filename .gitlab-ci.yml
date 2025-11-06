@@ -111,8 +111,8 @@ deploy_backend:
           cd "${PROJ_DIR}"
           git remote set-url origin "$GIT_URL"
           git fetch origin
-          git checkout initial-application-setup
-          git pull origin initial-application-setup
+          git checkout main
+          git pull origin main
         fi
 
         echo "--- Deploying new backend version ---"
