@@ -4,6 +4,25 @@ from agents import function_tool
 from app.core.config import settings
 from app.services.wisp_service import wisp_service
 
+# Import the transcript context variable from voice.py
+# This is a bit circular, but it's the cleanest way to share context
+from contextvars import ContextVar
+
+# We'll create a local reference to avoid circular import issues
+_transcript_context: ContextVar[str] | None = None
+
+def _get_transcript_context():
+    """Get the transcript context variable, handling circular imports."""
+    global _transcript_context
+    if _transcript_context is None:
+        try:
+            from app.api.voice import current_transcript_context
+            _transcript_context = current_transcript_context
+        except ImportError:
+            # During testing or if voice module isn't loaded yet
+            _transcript_context = ContextVar('current_transcript', default="")
+    return _transcript_context
+
 
 SYSTEM_PROMPT = """
 You are Wisp, an AI assistant that helps users capture and organize their fleeting thoughts and ideas.
@@ -68,6 +87,7 @@ async def generate_wisp(
         category: str,
         content: str,
         details: Optional[str] = None,
+        notes: Optional[str] = None,
         priority: str = "medium",
         deadline: Optional[str] = None,
 ) -> Dict[str, Any]:
@@ -81,12 +101,22 @@ async def generate_wisp(
         category: Type of wisp (task, reminder, note, idea, meeting, other)
         content: Main content in markdown format. Include key details, deadlines, etc.
         details: Additional context in markdown (priority, deadline, specific notes)
+        notes: Extra notes, bullets, or related ideas in markdown
         priority: Priority level (low, medium, high). Default: medium
         deadline: ISO 8601 datetime string if deadline mentioned (e.g. '2025-11-07T14:00:00')
 
     Returns:
         dict: Created wisp data with ID, timestamp, etc.
+
+    Note:
+        The transcript is automatically retrieved from the context variable set by
+        the WebSocket handler when the user's speech was transcribed.
     """
+    # Get the current transcript from context variable
+    # This was set by the WebSocket handler when transcription completed
+    transcript_ctx = _get_transcript_context()
+    transcript = transcript_ctx.get("")  # default to empty string if not set
+
     result = await wisp_service.generate_wisp(
         title=title,
         category=category,
@@ -94,6 +124,8 @@ async def generate_wisp(
         details=details,
         priority=priority,
         deadline=deadline,
+        transcript=transcript,  # Now we can pass the transcript!
+        # notes parameter will be added to service call when service supports it
     )
     return result
 

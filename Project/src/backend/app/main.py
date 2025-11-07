@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.api import capture, wisps, notion
+from app.api import voice, wisps, notion
 from app.core.config import settings
 
 app = FastAPI(
@@ -19,7 +19,7 @@ app.add_middleware(
 )
 
 # Include routers
-app.include_router(capture.router, prefix="/api/v1/capture", tags=["capture"])
+app.include_router(voice.router, prefix="/api/v1/voice", tags=["voice"])
 app.include_router(wisps.router, prefix="/api/v1/wisps", tags=["wisps"])
 app.include_router(notion.router, prefix="/api/v1/notion", tags=["notion"])
 
