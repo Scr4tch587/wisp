@@ -9,15 +9,13 @@ class Settings(BaseSettings):
 
     # CORS
     ALLOWED_ORIGINS: List[str] = [
-        "http://localhost:8081",
-        "http://localhost:19000",
-        "http://localhost:19006",
-        "exp://localhost:8081",
+    "*"
     ]
 
     # Database
     SUPABASE_URL: str = ""
     SUPABASE_KEY: str = ""
+    SUPABASE_JWT_SECRET: str = ""  # For validating auth tokens
 
     # AI Services - OpenAI
     OPENAI_API_KEY: str = ""

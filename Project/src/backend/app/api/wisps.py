@@ -1,17 +1,21 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 from app.models.wisp import WispResponse, WispUpdate
+from app.core.security import get_current_user
 from typing import List
 
 router = APIRouter()
 
 
 @router.get("/", response_model=List[WispResponse])
-async def get_all_wisps():
+async def get_all_wisps(user_id: str = Depends(get_current_user)):
     """
     Get all wisps for the current user.
 
-    TODO: Implement database query
+    TODO: Implement database query to filter by user_id
     """
+    # Now you have the authenticated user's ID!
+    # When you implement the database query, filter by user_id
+    print(f"Getting wisps for user: {user_id}")
     return []
 
 
