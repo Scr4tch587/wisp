@@ -17,22 +17,23 @@ run_tests:
   stage: test
   # This job runs on a shell executor and uses Docker to run tests in a container.
   script:
-    - echo "Running tests inside a python:3.14-slim container..."
+    - echo "Running tests inside a python:3.14 container..."
     - |
       docker run --rm \
         -v "$CI_PROJECT_DIR:$CI_PROJECT_DIR" \
+        -v "gitlab-runner-pip-cache:/root/.cache/pip" \
         -w "$CI_PROJECT_DIR" \
         python:3.14 \
         bash -c "
-          set -e
-          echo '--- Upgrading pip... ---
-          pip install --upgrade pip
-          echo '--- Installing dependencies... ---
-          pip install pytest
-          cd $BACKEND_DIR && pip install -r requirements.txt
-          echo '--- Running tests... ---
-          cd $CI_PROJECT_DIR/$TESTS_DIR
-          pytest -v
+          set -e;
+          echo --- Upgrading pip ---;
+          pip install --upgrade pip;
+          echo --- Installing dependencies from cache if available ---;
+          pip install pytest;
+          cd $BACKEND_DIR && pip install -r requirements.txt;
+          echo --- Running tests ---;
+          cd $CI_PROJECT_DIR/$TESTS_DIR;
+          pytest -v;
         "
   rules:
     # Run tests on all branches
