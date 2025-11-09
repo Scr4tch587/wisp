@@ -1,20 +1,6 @@
 # GitLab CI/CD pipeline for building and deploying the backend to EC2.
-# --- CI/CD Pipeline Documentation ---
-#
-# MANUAL SETUP REQUIRED FOR .env FILE:
-# This pipeline successfully deploys the backend application, but it requires
-# a '.env' file to be present on the target EC2 server at the following location:
-# /home/ec2-user/project_team_2/Project/src/backend/.env
-#
-# To create this file for the first time, SSH into the EC2 server and run:
-# cp /home/ec2-user/project_team_2/Project/src/backend/.env.example /home/ec2-user/project_team_2/Project/src/backend/.env
-#
-# NOTE: This file contains environment-specific configuration and secrets.
-# For now, it must be managed manually on the server. A more advanced setup
-# would involve storing these variables securely in GitLab's CI/CD settings
-# and generating the .env file during the deployment script.
-#
-# --- End of Documentation ---
+# This pipeline is configured for a GitLab instance using a dedicated SHELL executor
+# on an EC2 instance with Docker installed. It does not use shared runners.
 
 stages:
   - test
@@ -27,34 +13,34 @@ variables:
   BACKEND_DIR: Project/src/backend
   TESTS_DIR: Project/tests
 
-# Run all tests from Project/src/tests
 run_tests:
   stage: test
-  image: python:3.14-slim
-  tags:
-    - saas-linux-small-amd64  # Use GitLab shared Docker runners (not EC2 shell runner)
-  before_script:
-    - echo "Upgrading pip to latest version..."
-    - pip install --upgrade pip
-    - echo "Installing test dependencies..."
-    - pip install pytest
-    # Install backend dependencies needed for tests
-    - cd $BACKEND_DIR && pip install -r requirements.txt
+  # This job runs on a shell executor and uses Docker to run tests in a container.
   script:
-    - echo "Running tests from $TESTS_DIR..."
-    - cd $CI_PROJECT_DIR/$TESTS_DIR
-    - pytest -v
+    - echo "Running tests inside a python:3.14-slim container..."
+    - |
+      docker run --rm \
+        -v "$CI_PROJECT_DIR:$CI_PROJECT_DIR" \
+        -w "$CI_PROJECT_DIR" \
+        python:3.14-slim \
+        bash -c "
+          set -e
+          echo '--- Upgrading pip... ---
+          pip install --upgrade pip
+          echo '--- Installing dependencies... ---
+          pip install pytest
+          cd $BACKEND_DIR && pip install -r requirements.txt
+          echo '--- Running tests... ---
+          cd $CI_PROJECT_DIR/$TESTS_DIR
+          pytest -v
+        "
   rules:
-    # Run tests on all branches, not just main
+    # Run tests on all branches
     - if: $CI_PIPELINE_SOURCE == "push"
 
 build_backend:
   stage: build
-  image: docker:20.10.16
-  services:
-    - docker:20.10.16-dind
-  tags:
-    - saas-linux-small-amd64  # Use GitLab shared Docker runners
+  # This job runs on a shell executor and assumes Docker is installed and configured.
   before_script:
     - echo "Logging into GitLab Container Registry..."
     - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
@@ -74,11 +60,10 @@ build_backend:
 
 deploy_backend:
   stage: deploy
-  image: alpine:latest
-  tags:
-    - saas-linux-small-amd64  # Use GitLab shared Docker runners
+  # This job runs on a shell executor and assumes ssh-client tools are installed.
   before_script:
-    - command -v ssh-agent >/dev/null || ( echo "Installing openssh-client..." && apk add --update --no-cache openssh-client )
+    # Ensure ssh-agent is installed (using yum for Amazon Linux/CentOS/RHEL)
+    - 'command -v ssh-agent >/dev/null || ( echo "Installing openssh-client..." && sudo yum install -y openssh-clients )'
     - eval $(ssh-agent -s)
     - echo "$EC2_SSH_KEY" | base64 -d > /tmp/ec2_key
     - chmod 600 /tmp/ec2_key
