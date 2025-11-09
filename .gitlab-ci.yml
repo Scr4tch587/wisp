@@ -22,7 +22,7 @@ run_tests:
       docker run --rm \
         -v "$CI_PROJECT_DIR:$CI_PROJECT_DIR" \
         -w "$CI_PROJECT_DIR" \
-        python:3.14-slim \
+        python:3.14 \
         bash -c "
           set -e
           echo '--- Upgrading pip... ---
