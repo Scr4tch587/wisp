@@ -1,5 +1,4 @@
 # GitLab CI/CD pipeline for building and deploying the backend to EC2.
-# FIXME: SWITCH CI CD TO WORK SOLELY ON MAIN BRANCH RATHER THAN TEST BRANCH
 # --- CI/CD Pipeline Documentation ---
 #
 # MANUAL SETUP REQUIRED FOR .env FILE:
@@ -32,6 +31,8 @@ variables:
 run_tests:
   stage: test
   image: python:3.14-slim
+  tags:
+    - saas-linux-small-amd64  # Use GitLab shared Docker runners (not EC2 shell runner)
   before_script:
     - echo "Upgrading pip to latest version..."
     - pip install --upgrade pip
@@ -52,6 +53,8 @@ build_backend:
   image: docker:20.10.16
   services:
     - docker:20.10.16-dind
+  tags:
+    - saas-linux-small-amd64  # Use GitLab shared Docker runners
   before_script:
     - echo "Logging into GitLab Container Registry..."
     - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
@@ -72,6 +75,8 @@ build_backend:
 deploy_backend:
   stage: deploy
   image: alpine:latest
+  tags:
+    - saas-linux-small-amd64  # Use GitLab shared Docker runners
   before_script:
     - command -v ssh-agent >/dev/null || ( echo "Installing openssh-client..." && apk add --update --no-cache openssh-client )
     - eval $(ssh-agent -s)
