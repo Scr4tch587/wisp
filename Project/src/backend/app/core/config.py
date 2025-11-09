@@ -7,13 +7,10 @@ class Settings(BaseSettings):
     API_V1_STR: str = "/api/v1"
     PROJECT_NAME: str = "Wisp Backend"
 
-    # CORS
-    ALLOWED_ORIGINS: List[str] = [
-        "http://localhost:8081",
-        "http://localhost:19000",
-        "http://localhost:19006",
-        "exp://localhost:8081",
-    ]
+    # NOTE: Using ["*"] for CORS because this is internal/fake-prod testing.
+    # Supabase authentication protects all sensitive endpoints. In real production,
+    # we would restrict this to your frontend domain(s).
+    ALLOWED_ORIGINS: List[str] = ["*"]  # Dev / Fake prod only
 
     # Database
     SUPABASE_URL: str = ""

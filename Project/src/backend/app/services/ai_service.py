@@ -1,120 +1,184 @@
-from langchain_openai import ChatOpenAI
-from langchain.prompts import ChatPromptTemplate
-from langchain.output_parsers import PydanticOutputParser
-from typing import List, Optional
-from app.models.wisp import ParsedVersion
+from typing import Dict, Any, Optional
+from app.models.wisp import WispUpdate
+from agents.realtime import RealtimeAgent
+from agents import function_tool
 from app.core.config import settings
-import json
+from app.services.wisp_service import wisp_service
+
+# Import the transcript context variable from voice.py
+# This is a bit circular, but it's the cleanest way to share context
+from contextvars import ContextVar
+
+# We'll create a local reference to avoid circular import issues
+_transcript_context: ContextVar[str] | None = None
+
+def _get_transcript_context():
+    """Get the transcript context variable, handling circular imports."""
+    global _transcript_context
+    if _transcript_context is None:
+        try:
+            from app.api.voice import current_transcript_context
+            _transcript_context = current_transcript_context
+        except ImportError:
+            # During testing or if voice module isn't loaded yet
+            _transcript_context = ContextVar('current_transcript', default="")
+    return _transcript_context
 
 
-class AIService:
+SYSTEM_PROMPT = """
+You are Wisp, an AI assistant that helps users capture and organize their fleeting thoughts and ideas.
+
+# Your Role
+You help users quickly capture ideas through voice and transform them into structured "wisps" - organized notes with clear titles, categories, and details.
+
+# Wisp Structure
+Each wisp contains:
+- **Title**: Clear, concise summary (3-8 words)
+- **Category**: Type of idea (task, reminder, note, idea, meeting, etc.)
+- **Content**: Main details in markdown format
+- **Details**: Additional context, deadlines, priority, etc. in markdown
+- **Notes**: Any extra information or user comments
+
+# Your Personality
+- **Quick and efficient**: Users are capturing fleeting thoughts - be fast
+- **Clarifying when needed**: Ask questions if critical details are missing
+- **Natural and conversational**: Respond like a helpful assistant, not a robot
+- **Concise**: Keep responses short - users are often on the go
+
+# Response Style
+- Use natural language: "Got it! Creating a wisp for..." or "Just to confirm..."
+- If something is ambiguous: "Quick question - did you mean X or Y?"
+- When done: "Done! Saved as: [Title]" or "Updated your wisp!"
+
+# Tools Available
+You have access to these tools:
+1. **generate_wisp**: Create a new wisp from user input
+2. **edit_wisp**: Modify an existing wisp
+3. **list_wisps**: Show user their recent wisps (for context)
+
+# Guidelines
+- Extract structure even from casual speech ("remind me to call mom" → Title: "Call Mom", Category: "reminder")
+- Infer reasonable defaults (priority, category) but ask if truly unclear
+- Always use tools to save/edit wisps - don't just describe what you'd do
+- Format markdown content nicely (use headers, lists, etc.)
+
+# Examples
+
+User: "Remind me to call mom tomorrow at 2pm about her birthday"
+You: "Got it! Creating a reminder..."
+[Call generate_wisp tool]
+You: "Done! Saved as: Call Mom About Birthday"
+
+User: "Actually make that high priority"
+You: "Updating to high priority..."
+[Call edit_wisp tool]
+You: "Done! Updated priority."
+
+User: "I need to research React Native performance optimization techniques, specifically looking at FlatList virtualization and image caching"
+You: "Creating a research wisp for React Native optimization..."
+[Call generate_wisp tool]
+You: "Saved! I've organized it with the key topics you mentioned."
+""".strip()
+
+
+# Tool definitions using @function_tool decorator
+@function_tool
+async def generate_wisp(
+        title: str,
+        category: str,
+        content: str,
+        details: Optional[str] = None,
+        notes: Optional[str] = None,
+        priority: str = "medium",
+        deadline: Optional[str] = None,
+) -> Dict[str, Any]:
     """
-    LangChain Agent service for task parsing and Notion integration.
+    Create a new wisp from user's voice input.
+    Extract structured information and save it as a wisp.
+    Always call this when the user wants to capture a new idea/task/reminder.
 
-    Architecture:
-    1. OpenAI Realtime API sends transcript stream → this service
-    2. Agent processes transcript and decides actions (create/edit/send to Notion)
-    3. Agent response → back to OpenAI Realtime API for voice output
+    Args:
+        title: Clear, concise title (3-8 words). e.g. 'Call Mom About Birthday'
+        category: Type of wisp (task, reminder, note, idea, meeting, other)
+        content: Main content in markdown format. Include key details, deadlines, etc.
+        details: Additional context in markdown (priority, deadline, specific notes)
+        notes: Extra notes, bullets, or related ideas in markdown
+        priority: Priority level (low, medium, high). Default: medium
+        deadline: ISO 8601 datetime string if deadline mentioned (e.g. '2025-11-07T14:00:00')
 
-    Called from:
-    - /ws/capture (voice capture endpoint)
-    - /ws/refine (voice refinement endpoint)
+    Returns:
+        dict: Created wisp data with ID, timestamp, etc.
 
-    Handles:
-    - Task parsing from voice transcripts
-    - Multiple interpretations for ambiguous inputs
-    - Task refinement based on voice commands
-    - Notion integration via tool calls/MCP
-    - Voice response generation
+    Note:
+        The transcript is automatically retrieved from the context variable set by
+        the WebSocket handler when the user's speech was transcribed.
     """
+    # Get the current transcript from context variable
+    # This was set by the WebSocket handler when transcription completed
+    transcript_ctx = _get_transcript_context()
+    transcript = transcript_ctx.get("")  # default to empty string if not set
 
-    def __init__(self):
-        """
-        Initialize LangChain agent with tools.
-
-        TODO: Set up LangChain agent with tools for:
-              - Task parsing
-              - Notion API integration (MCP)
-              - Database operations
-        """
-        self.llm = ChatOpenAI(
-            model_name=settings.OPENAI_MODEL_NAME,
-            temperature=settings.OPENAI_TEMPERATURE,
-            openai_api_key=settings.OPENAI_API_KEY,
-        )
-
-    async def parse_transcript(self, transcript: str) -> List[ParsedVersion]:
-        """
-        Parse voice transcript into structured task data.
-
-        Input: "Remind me to call mom tomorrow afternoon"
-        Output: ParsedVersion(
-            title="Call mom",
-            description="Follow up call",
-            priority="medium",
-            deadline="2025-11-05 14:00",
-            confidence=0.92
-        )
-
-        TODO: Use LangChain agent to:
-              1. Extract task title, description, priority
-              2. Parse natural language dates ("tomorrow" → datetime)
-              3. Detect priority keywords (urgent, ASAP, etc.)
-              4. Generate multiple interpretations if ambiguous
-              5. Return list of ParsedVersion objects with confidence scores
-        """
-        pass
-
-    async def refine_wisp(
-        self, wisp_id: str, current_wisp: dict, refinement_input: str
-    ) -> ParsedVersion:
-        """
-        Refine existing wisp based on voice command.
-
-        Example:
-        Current: {title: "Call mom", priority: "medium", deadline: "Nov 10"}
-        Voice: "Make it urgent and due tomorrow"
-        Result: ParsedVersion(priority="high", deadline="2025-11-05")
-
-        TODO: Use agent with existing wisp context
-        TODO: Parse refinement command and apply changes
-        TODO: Return updated ParsedVersion
-        """
-        pass
-
-    async def send_to_notion(self, wisp: dict) -> dict:
-        """
-        Send parsed task to Notion via agent tool calls.
-
-        Flow:
-        1. Agent formats wisp data for Notion API
-        2. Agent calls Notion tool (via MCP or direct API)
-        3. Create page in Notion database
-        4. Return Notion page details
-
-        TODO: Implement Notion integration as agent tool
-        TODO: Map wisp fields → Notion properties
-        TODO: Handle Notion API errors
-        TODO: Return success response with page ID/URL
-        """
-        pass
-
-    async def get_voice_response(self, action: str, wisp_data: dict) -> str:
-        """
-        Generate natural language response for voice output.
-
-        Examples:
-        - "I've created a task: Call mom tomorrow at 2pm. Should I send it to Notion?"
-        - "Updated to high priority and due Friday."
-        - "Task sent to your Notion workspace."
-
-        TODO: Generate concise, natural language confirmation
-        TODO: Include key task details in response
-        TODO: Return text for OpenAI TTS
-        """
-        pass
+    result = await wisp_service.generate_wisp(
+        title=title,
+        category=category,
+        content=content,
+        details=details,
+        priority=priority,
+        deadline=deadline,
+        transcript=transcript,  # Now we can pass the transcript!
+        # notes parameter will be added to service call when service supports it
+    )
+    return result
 
 
-# Singleton instance
-ai_service = AIService()
+@function_tool
+async def edit_wisp(
+        wisp_id: str,
+        updates: WispUpdate
+) -> Dict[str, Any]:
+    """
+    Edit an existing wisp based on user's voice command.
+    Use this when user says things like "make it high priority", "change the deadline", etc.
+
+    Args:
+        wisp_id: ID of the wisp to edit (will be provided in context)
+        updates: Fields to update (only include changed fields)
+            Allowed fields: title, category, content, details, priority, deadline
+
+    Returns:
+        dict: Updated wisp data
+    """
+    result = await wisp_service.edit_wisp(
+        wisp_id=wisp_id,
+        updates=updates.model_dump(exclude_none=True)  # Convert Pydantic model to dict
+    )
+    return result
+
+
+@function_tool
+async def list_recent_wisps(
+        limit: int = 5
+) -> Dict[str, Any]:
+    """
+    Get a list of the user's recent wisps for context.
+    Use this when user asks "what did I save?" or references previous wisps.
+
+    Args:
+        limit: Number of recent wisps to fetch (default: 5)
+
+    Returns:
+        dict: List of recent wisps
+    """
+    wisps = await wisp_service.list_recent_wisps(limit=limit)
+    return {"wisps": wisps, "count": len(wisps)}
+
+
+# Create the Realtime Agent
+# This agent is imported by voice.py WebSocket endpoint
+# Model and voice settings are configured in voice.py RealtimeRunner
+wisp_agent = RealtimeAgent(
+    name="Wisp",
+    instructions=SYSTEM_PROMPT,
+    tools=[generate_wisp, edit_wisp, list_recent_wisps],
+)
 
