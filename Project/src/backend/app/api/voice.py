@@ -64,7 +64,8 @@ async def websocket_voice(websocket: WebSocket):
 
     try:
         # Create RealtimeRunner with wisp_agent
-        runner = RealtimeRunner(wisp_agent)
+        # Using mini model for cost efficiency (85% cheaper than gpt-4o-realtime)
+        runner = RealtimeRunner(wisp_agent, model="gpt-4o-mini-realtime-preview")
 
         # Configure model settings
         model_config: RealtimeModelConfig = {

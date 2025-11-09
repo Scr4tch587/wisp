@@ -1,4 +1,5 @@
 from typing import Dict, Any, Optional
+from app.models.wisp import WispUpdate
 from agents.realtime import RealtimeAgent
 from agents import function_tool
 from app.core.config import settings
@@ -133,7 +134,7 @@ async def generate_wisp(
 @function_tool
 async def edit_wisp(
         wisp_id: str,
-        updates: Dict[str, Any]
+        updates: WispUpdate
 ) -> Dict[str, Any]:
     """
     Edit an existing wisp based on user's voice command.
@@ -149,7 +150,7 @@ async def edit_wisp(
     """
     result = await wisp_service.edit_wisp(
         wisp_id=wisp_id,
-        updates=updates
+        updates=updates.model_dump(exclude_none=True)  # Convert Pydantic model to dict
     )
     return result
 
@@ -173,35 +174,11 @@ async def list_recent_wisps(
 
 
 # Create the Realtime Agent
-# This agent will be used by the WebSocket endpoint in capture.py
+# This agent is imported by voice.py WebSocket endpoint
+# Model and voice settings are configured in voice.py RealtimeRunner
 wisp_agent = RealtimeAgent(
     name="Wisp",
     instructions=SYSTEM_PROMPT,
     tools=[generate_wisp, edit_wisp, list_recent_wisps],
-    # Voice settings
-    # Options: alloy, echo, fable, onyx, nova, shimmer
-    voice="alloy",
-    # Model is set at session level via RealtimeRunner
 )
-
-
-# Configuration helper for session setup
-class AIService:
-    """
-    Helper class for AI service configuration.
-    The actual agent is defined above as `wisp_agent`.
-    """
-
-    def __init__(self):
-        self.api_key = settings.OPENAI_API_KEY
-        # Model will be set when creating RealtimeRunner in capture.py
-        self.model = "gpt-4o-realtime-preview-2024-12-17"
-        self.temperature = 0.7
-
-    def get_agent(self) -> RealtimeAgent:
-        """Returns the configured Wisp agent."""
-        return wisp_agent
-
-# Singleton instance
-ai_service = AIService()
 
