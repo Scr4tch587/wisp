@@ -7,7 +7,7 @@ from app.models.wisp import (
     WispUpdate,
     WispParsedVersionCreate,
 )
-from app.core.security import get_current_user
+from app.core.security import get_current_user, get_current_user_with_token
 from app.services.wisp_service import wisp_service
 
 router = APIRouter(prefix="/wisps", tags=["wisps"])
@@ -21,7 +21,7 @@ class CreateWispRequest(BaseModel):
 
 @router.post("/", response_model=WispResponse, status_code=status.HTTP_201_CREATED)
 async def create_wisp(
-    payload: CreateWispRequest, user_id: str = Depends(get_current_user)
+    payload: CreateWispRequest, auth: tuple[str, str] = Depends(get_current_user_with_token)
 ):
     """
     Create a new wisp. Mobile client should send transcript and/or audio_url.
@@ -34,11 +34,13 @@ async def create_wisp(
         -d '{"transcript":"Buy milk","parsed_versions":[]}' \
         https://your-backend/api/v1/wisps/
     """
+    user_id, access_token = auth
     created = await wisp_service.generate_wisp(
         transcript=payload.transcript,
         user_id=user_id,
         parsed_versions=payload.parsed_versions or [],
         audio_url=payload.audio_url,
+        access_token=access_token,
     )
     return created
 

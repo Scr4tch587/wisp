@@ -19,9 +19,9 @@ app.add_middleware(
 )
 
 # Include routers
-app.include_router(voice.router, prefix="/api/v1/voice", tags=["voice"])
-app.include_router(wisps.router, prefix="/api/v1/wisps", tags=["wisps"])
-app.include_router(notion.router, prefix="/api/v1/notion", tags=["notion"])
+app.include_router(voice.router, prefix="/api/v1", tags=["voice"])
+app.include_router(wisps.router, prefix="/api/v1", tags=["wisps"])
+app.include_router(notion.router, prefix="/api/v1", tags=["notion"])
 
 
 @app.get("/")

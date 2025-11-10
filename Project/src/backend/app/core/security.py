@@ -62,3 +62,29 @@ async def get_current_user_optional(
         return user_id
     except HTTPException:
         return None
+
+
+async def get_current_user_with_token(
+    credentials: HTTPAuthorizationCredentials = Depends(security)
+) -> tuple[str, str]:
+    """
+    FastAPI dependency that validates the JWT token and returns both user ID and token.
+
+    Use this in routes that need to pass the token to services (e.g., for RLS operations):
+        @router.post("/protected")
+        async def protected_route(auth: tuple[str, str] = Depends(get_current_user_with_token)):
+            user_id, token = auth
+            # Both user_id and token are now available
+
+    Args:
+        credentials: Automatically extracted from Authorization header by HTTPBearer
+
+    Returns:
+        tuple[str, str]: (user_id, access_token)
+
+    Raises:
+        HTTPException 401: If token is missing, invalid, or expired
+    """
+    token = credentials.credentials
+    user_id = auth_service.get_user_id_from_token(token)
+    return (user_id, token)

@@ -1,7 +1,6 @@
 from typing import Dict, Any, Optional, List
 import datetime
 import uuid
-from decimal import Decimal
 from app.models.wisp import WispParsedVersionCreate, WispResponse, WispStatus
 from fastapi import HTTPException
 from supabase import create_client, Client
@@ -26,6 +25,27 @@ class WispService:
         # Initialize Supabase client from config
         self.supabase: Client = create_client(settings.SUPABASE_URL, settings.SUPABASE_KEY)
 
+    def _get_supabase_client(self, access_token: Optional[str] = None) -> Client:
+        """
+        Get a Supabase client, optionally authenticated with user's JWT token.
+
+        When access_token is provided, the client will run queries with RLS (Row-Level Security)
+        using the user's authentication context. This is required for tables with RLS enabled.
+
+        Args:
+            access_token: Optional JWT token from the authenticated user
+
+        Returns:
+            Client: Supabase client instance
+        """
+        if access_token:
+            # Create a user-authenticated client for RLS-enabled operations
+            client = create_client(settings.SUPABASE_URL, settings.SUPABASE_KEY)
+            # Set the user's access token to respect RLS policies
+            client.postgrest.auth(access_token)
+            return client
+        return self.supabase
+
 
     async def generate_wisp(
         self,
@@ -33,6 +53,7 @@ class WispService:
         user_id: str,
         parsed_versions: List[WispParsedVersionCreate],
         audio_url: Optional[str] = None,
+        access_token: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Create a new wisp with multiple AI-generated interpretations.
@@ -47,6 +68,7 @@ class WispService:
             parsed_versions: List of AI interpretations with confidence scores
                 Each contains: title, description, priority, deadline, category, confidence
             audio_url: Optional link to audio file
+            access_token: Optional JWT access token for RLS-enabled operations
 
         Returns:
             dict: Created wisp data with all parsed versions
@@ -111,19 +133,22 @@ class WispService:
             }
             parsed_versions_data.append(parsed_version_data)
 
+        # Get authenticated client for RLS-enabled operations
+        client = self._get_supabase_client(access_token)
+
         # Insert into Supabase (simple sequential approach)
         try:
-            wisp_result = self.supabase.table("wisps").insert(wisp_data).execute()
+            wisp_result = client.table("wisps").insert(wisp_data).execute()
             if getattr(wisp_result, "error", None):
                 raise Exception(wisp_result.error)
 
             pv_result_data = []
             if parsed_versions_data:
-                pv_result = self.supabase.table("wisp_parsed_versions").insert(parsed_versions_data).execute()
+                pv_result = client.table("wisp_parsed_versions").insert(parsed_versions_data).execute()
                 if getattr(pv_result, "error", None):
                     # cleanup created wisp on failure
                     try:
-                        self.supabase.table("wisps").delete().eq("id", wisp_id).execute()
+                        client.table("wisps").delete().eq("id", wisp_id).execute()
                     except Exception:
                         pass
                     raise Exception(pv_result.error)
