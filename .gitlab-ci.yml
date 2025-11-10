@@ -16,6 +16,11 @@ variables:
 run_tests:
   stage: test
   # This job runs on a shell executor and uses Docker to run tests in a container.
+  before_script:
+    # Clean up __pycache__ and .pytest_cache from previous runs (owned by Docker root user)
+    - echo "Cleaning up cache directories from previous Docker runs..."
+    - docker run --rm -v "$CI_PROJECT_DIR:$CI_PROJECT_DIR" -w "$CI_PROJECT_DIR" python:3.14 bash -c "find . -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true"
+    - docker run --rm -v "$CI_PROJECT_DIR:$CI_PROJECT_DIR" -w "$CI_PROJECT_DIR" python:3.14 bash -c "find . -type d -name .pytest_cache -exec rm -rf {} + 2>/dev/null || true"
   script:
     - echo "Running tests inside a python:3.14 container..."
     - |
@@ -35,6 +40,11 @@ run_tests:
           cd $CI_PROJECT_DIR/$TESTS_DIR;
           pytest -v;
         "
+  after_script:
+    # Clean up __pycache__ after tests (so next run doesn't have permission issues)
+    - echo "Cleaning up cache directories after tests..."
+    - docker run --rm -v "$CI_PROJECT_DIR:$CI_PROJECT_DIR" -w "$CI_PROJECT_DIR" python:3.14 bash -c "find . -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true"
+    - docker run --rm -v "$CI_PROJECT_DIR:$CI_PROJECT_DIR" -w "$CI_PROJECT_DIR" python:3.14 bash -c "find . -type d -name .pytest_cache -exec rm -rf {} + 2>/dev/null || true"
   rules:
     # Run tests on all branches
     - if: $CI_PIPELINE_SOURCE == "push"
