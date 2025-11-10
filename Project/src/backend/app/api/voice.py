@@ -1,5 +1,15 @@
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-from app.services.ai_service import wisp_agent
+import logging
+
+# Guard import of ai_service — it can raise at import-time in some envs (agents strict schema).
+try:
+    from app.services.ai_service import wisp_agent  # type: ignore
+except Exception as exc:  # pragma: no cover - defensive
+    wisp_agent = None
+    logging.getLogger(__name__).warning(
+        "Failed to import app.services.ai_service — continuing without wisp_agent: %s",
+        exc,
+    )
 from app.services.wisp_service import wisp_service
 from agents.realtime import RealtimeRunner, RealtimeSession, RealtimeSessionEvent
 from agents.realtime.model import RealtimeModelConfig

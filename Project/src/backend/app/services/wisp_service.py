@@ -1,6 +1,11 @@
 from typing import Dict, Any, Optional, List
-import datetime, uuid
-from app.models.wisp import WispParsedVersionCreate
+import datetime
+import uuid
+from decimal import Decimal
+from app.models.wisp import WispParsedVersionCreate, WispResponse, WispStatus
+from fastapi import HTTPException
+from supabase import create_client, Client
+from app.core.config import settings
 
 class WispService:
     """
@@ -17,9 +22,14 @@ class WispService:
     This keeps business logic centralized and reusable.
     """
 
+    def __init__(self) -> None:
+        # Initialize Supabase client from config
+        self.supabase: Client = create_client(settings.SUPABASE_URL, settings.SUPABASE_KEY)
+
+
     async def generate_wisp(
         self,
-        transcript: str,
+        transcript: Optional[str],
         user_id: str,
         parsed_versions: List[WispParsedVersionCreate],
         audio_url: Optional[str] = None,
@@ -68,9 +78,9 @@ class WispService:
             }
         """
         wisp_id = str(uuid.uuid4())
-        now = datetime.datetime.now(datetime.UTC).isoformat()
+        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
 
-        # Create base wisp
+        # Create base wisp record
         wisp_data = {
             "id": wisp_id,
             "user_id": user_id,
@@ -83,9 +93,9 @@ class WispService:
             "updated_at": now,
         }
 
-        # Create parsed versions (AI interpretations)
+        # Build parsed versions payload (if any)
         parsed_versions_data = []
-        for idx, pv in enumerate(parsed_versions):
+        for idx, pv in enumerate(parsed_versions or []):
             pv_id = str(uuid.uuid4())
             parsed_version_data = {
                 "id": pv_id,
@@ -93,25 +103,38 @@ class WispService:
                 "idx": idx,
                 "title": pv.title,
                 "description": pv.description,
-                "priority": pv.priority.value if hasattr(pv.priority, 'value') else pv.priority,
+                "priority": pv.priority.value if hasattr(pv.priority, "value") else pv.priority,
                 "deadline": pv.deadline.isoformat() if pv.deadline else None,
                 "category": pv.category,
-                "confidence": pv.confidence,
+                "confidence": float(pv.confidence) if pv.confidence is not None else None,
                 "created_at": now,
             }
             parsed_versions_data.append(parsed_version_data)
 
-        # FIXME: Replace with actual database insert
-        # async with supabase.transaction():
-        #     # Insert wisp
-        #     wisp_result = await supabase.table('wisps').insert(wisp_data).execute()
-        #
-        #     # Insert all parsed versions
-        #     pv_result = await supabase.table('wisp_parsed_versions').insert(parsed_versions_data).execute()
-        #
-        # return {**wisp_result.data[0], "parsed_versions": pv_result.data}
+        # Insert into Supabase (simple sequential approach)
+        try:
+            wisp_result = self.supabase.table("wisps").insert(wisp_data).execute()
+            if getattr(wisp_result, "error", None):
+                raise Exception(wisp_result.error)
 
-        return {**wisp_data, "parsed_versions": parsed_versions_data}
+            pv_result_data = []
+            if parsed_versions_data:
+                pv_result = self.supabase.table("wisp_parsed_versions").insert(parsed_versions_data).execute()
+                if getattr(pv_result, "error", None):
+                    # cleanup created wisp on failure
+                    try:
+                        self.supabase.table("wisps").delete().eq("id", wisp_id).execute()
+                    except Exception:
+                        pass
+                    raise Exception(pv_result.error)
+                pv_result_data = pv_result.data if getattr(pv_result, "data", None) is not None else []
+
+            created = wisp_result.data[0] if getattr(wisp_result, "data", None) is not None else wisp_data
+            return {**created, "parsed_versions": pv_result_data}
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise HTTPException(status_code=503, detail=f"Database error creating wisp: {e}")
 
     async def update_wisp(
         self,
@@ -135,15 +158,24 @@ class WispService:
             dict: Updated wisp data with all parsed versions
         """
         # Add timestamp to updates
-        updates["updated_at"] = datetime.datetime.now(datetime.UTC).isoformat()
+        updates["updated_at"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
 
-        # FIXME: Replace with actual database update
-        # result = await supabase.table('wisps').update(updates).eq('id', wisp_id).execute()
-        # if not result.data:
-        #     raise HTTPException(status_code=404, detail="Wisp not found")
-        # return result.data[0]
+        # If selected_parsed_version_id is provided, ensure it belongs to this wisp
+        sel_pv = updates.get("selected_parsed_version_id")
+        try:
+            if sel_pv:
+                pv_check = self.supabase.table("wisp_parsed_versions").select("id").eq("id", sel_pv).eq("wisp_id", wisp_id).execute()
+                if getattr(pv_check, "data", None) is None or len(pv_check.data) == 0:
+                    raise HTTPException(status_code=400, detail="selected_parsed_version_id does not belong to this wisp")
 
-        return {"id": wisp_id, **updates}
+            result = self.supabase.table("wisps").update(updates).eq("id", wisp_id).execute()
+            if getattr(result, "data", None) is None or len(result.data) == 0:
+                raise HTTPException(status_code=404, detail="Wisp not found")
+            return result.data[0]
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise HTTPException(status_code=503, detail=f"Database error updating wisp: {e}")
 
     async def update_parsed_version(
         self,
@@ -165,13 +197,15 @@ class WispService:
         Returns:
             dict: Updated parsed version data
         """
-        # FIXME: Replace with actual database update
-        # result = await supabase.table('wisp_parsed_versions').update(updates).eq('id', parsed_version_id).execute()
-        # if not result.data:
-        #     raise HTTPException(status_code=404, detail="Parsed version not found")
-        # return result.data[0]
-
-        return {"id": parsed_version_id, **updates}
+        try:
+            result = self.supabase.table("wisp_parsed_versions").update(updates).eq("id", parsed_version_id).execute()
+            if getattr(result, "data", None) is None or len(result.data) == 0:
+                raise HTTPException(status_code=404, detail="Parsed version not found")
+            return result.data[0]
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise HTTPException(status_code=503, detail=f"Database error updating parsed version: {e}")
 
     async def list_recent_wisps(
         self,
@@ -192,22 +226,26 @@ class WispService:
         Returns:
             list: List of wisp dictionaries, sorted by created_at descending
         """
-        # FIXME: Database implementation needed
-        # TODO: Send this implementation to the API branch
-        # TODO: Query database for recent wisps
-        # TODO: Filter by user_id if provided
-        # TODO: Order by created_at DESC
-        # TODO: Limit results
+        try:
+            query = self.supabase.table("wisps").select("*").order("created_at", desc=True)
+            if limit:
+                query = query.limit(limit)
+            if user_id:
+                query = query.eq("user_id", user_id)
+            result = query.execute()
+            rows = result.data if getattr(result, "data", None) is not None else []
 
-        # FIXME: Replace with actual database query
-        # Example with Supabase:
-        # query = supabase.table('wisps').select('*').order('created_at', desc=True).limit(limit)
-        # if user_id:
-        #     query = query.eq('user_id', user_id)
-        # result = await query.execute()
-        # return result.data
+            # Attach parsed versions for each wisp
+            for r in rows:
+                try:
+                    pv_res = self.supabase.table("wisp_parsed_versions").select("*").eq("wisp_id", r.get("id")).order("idx", desc=False).execute()
+                    r["parsed_versions"] = pv_res.data if getattr(pv_res, "data", None) is not None else []
+                except Exception:
+                    r["parsed_versions"] = []
 
-        return []  # Empty list for now
+            return rows
+        except Exception as e:
+            raise HTTPException(status_code=503, detail=f"Database error listing wisps: {e}")
 
     async def get_wisp_by_id(self, wisp_id: str) -> Optional[Dict[str, Any]]:
         """
@@ -219,17 +257,34 @@ class WispService:
         Returns:
             dict: Wisp data or None if not found
         """
-        # FIXME: Database implementation needed
-        # TODO: Send this implementation to the API branch
-        # TODO: Query database for wisp by ID
-        # TODO: Return None if not found
 
-        # FIXME: Replace with actual database query
-        # Example with Supabase:
-        # result = await supabase.table('wisps').select('*').eq('id', wisp_id).execute()
-        # return result.data[0] if result.data else None
+        try:
+            res = self.supabase.table("wisps").select("*").eq("id", wisp_id).execute()
+            rows = res.data if getattr(res, "data", None) is not None else []
+            if not rows:
+                return None
+            wisp = rows[0]
+            pv_res = self.supabase.table("wisp_parsed_versions").select("*").eq("wisp_id", wisp_id).order("idx", desc=False).execute()
+            wisp["parsed_versions"] = pv_res.data if getattr(pv_res, "data", None) is not None else []
+            return wisp
+        except Exception as e:
+            raise HTTPException(status_code=503, detail=f"Database error fetching wisp: {e}")
 
-        return None
+
+    async def delete_wisp(self, wisp_id: str) -> None:
+        """Delete a wisp and its parsed versions."""
+        try:
+            # Delete parsed versions first
+            self.supabase.table("wisp_parsed_versions").delete().eq("wisp_id", wisp_id).execute()
+            # Delete the wisp
+            res = self.supabase.table("wisps").delete().eq("id", wisp_id).execute()
+            if getattr(res, "data", None) is None or len(res.data) == 0:
+                raise HTTPException(status_code=404, detail="Wisp not found")
+            return None
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise HTTPException(status_code=503, detail=f"Database error deleting wisp: {e}")
 
 
 # Singleton instance
