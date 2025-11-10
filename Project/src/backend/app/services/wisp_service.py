@@ -23,7 +23,13 @@ class WispService:
 
     def __init__(self) -> None:
         # Initialize Supabase client from config
-        self.supabase: Client = create_client(settings.SUPABASE_URL, settings.SUPABASE_KEY)
+        # FIXME: Add proper test mocking instead of this workaround
+        # TODO: Set up CI environment variables or use dependency injection for tests
+        if settings.SUPABASE_URL and settings.SUPABASE_URL != "":
+            self.supabase: Client = create_client(settings.SUPABASE_URL, settings.SUPABASE_KEY)
+        else:
+            # In test/CI environment without proper config, create a placeholder
+            self.supabase = None  # type: ignore
 
     def _get_supabase_client(self, access_token: Optional[str] = None) -> Client:
         """
