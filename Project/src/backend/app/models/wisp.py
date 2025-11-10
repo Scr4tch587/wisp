@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field
-from typing import Optional
+from typing import Optional, List
 from datetime import datetime
 from enum import Enum
 
@@ -26,42 +26,111 @@ class WispStatus(str, Enum):
     FAILED = "failed"
 
 
+# ============================================================================
+# PARSED VERSIONS (Multi-Interpretation Support)
+# ============================================================================
+# Each wisp can have multiple AI-generated interpretations with confidence scores.
+# User reviews these and selects the best one.
+
+class WispParsedVersion(BaseModel):
+    """
+    One AI interpretation of a voice transcript.
+
+    A single wisp can have multiple parsed versions when the AI detects ambiguity.
+    Each version has a confidence score indicating how likely it is to be correct.
+
+    Example:
+        Voice: "Remind me to fix the bug tomorrow"
+
+        Parsed Version 1 (80% confidence):
+            title: "Fix bug #127 in payment system"
+            priority: high
+            deadline: 2025-11-10 09:00
+
+        Parsed Version 2 (60% confidence):
+            title: "Fix deployment bug on staging"
+            priority: medium
+            deadline: 2025-11-10 14:00
+    """
+    id: str
+    wisp_id: str
+    idx: int  # 0-based ordering (0 = highest confidence)
+    title: str  # Clear, concise title (3-8 words)
+    description: Optional[str] = None  # Main content/details in markdown
+    priority: Priority = Priority.MEDIUM
+    deadline: Optional[datetime] = None  # When is this due?
+    category: Optional[str] = None  # task, reminder, note, idea, meeting, other
+    confidence: float = Field(ge=0.0, le=1.0)  # 0.0 to 1.0 (how confident AI is)
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class WispParsedVersionCreate(BaseModel):
+    """Request model for creating a parsed version (usually AI-generated)"""
+    title: str
+    description: Optional[str] = None
+    priority: Priority = Priority.MEDIUM
+    deadline: Optional[datetime] = None
+    category: Optional[str] = None
+    confidence: float = Field(ge=0.0, le=1.0, default=1.0)
+
+
+# ============================================================================
+# WISP MODELS (Main Voice Capture)
+# ============================================================================
+
 class WispCreate(BaseModel):
     """Request model for creating a new wisp (for REST API)"""
-
     audio_base64: Optional[str] = None
     transcript: Optional[str] = None
 
 
 class WispResponse(BaseModel):
-    """Response model for a wisp"""
+    """
+    Response model for a wisp with all its parsed versions.
 
+    Structure:
+    - Base wisp contains: transcript, audio, status, metadata
+    - parsed_versions: List of AI interpretations (1-3 typically)
+    - selected_parsed_version_id: Which interpretation user chose (null until reviewed)
+    """
     id: str
-    title: str
-    category: Category
-    content: str  # Main content in markdown
-    details: Optional[str] = None  # Additional context in markdown
-    priority: Priority = Priority.MEDIUM
-    deadline: Optional[str] = None  # ISO 8601 datetime string
-    notes: Optional[str] = None  # Extra user notes in markdown
+    user_id: str
     transcript: Optional[str] = None  # Original voice transcript
     status: WispStatus = WispStatus.PENDING_REVIEW
+    selected_parsed_version_id: Optional[str] = None  # ID of chosen interpretation
+    audio_url: Optional[str] = None  # Link to audio file (S3/Supabase storage)
+    notion_page_id: Optional[str] = None  # If sent to Notion, the page ID
+
+    # All AI-generated interpretations for this wisp
+    parsed_versions: List[WispParsedVersion] = []
+
     created_at: datetime
     updated_at: datetime
-    user_id: Optional[str] = None
 
     class Config:
         from_attributes = True
 
 
 class WispUpdate(BaseModel):
-    """Request model for updating a wisp"""
+    """
+    Request model for updating a wisp.
 
-    title: Optional[str] = None
-    category: Optional[Category] = None
-    content: Optional[str] = None
-    details: Optional[str] = None
-    priority: Optional[Priority] = None
-    deadline: Optional[str] = None
-    notes: Optional[str] = None
+    Note: To update a specific parsed version, use WispParsedVersionUpdate instead.
+    This model is for updating wisp-level fields (status, selected version, etc.)
+    """
     status: Optional[WispStatus] = None
+    selected_parsed_version_id: Optional[str] = None  # User selects an interpretation
+    audio_url: Optional[str] = None
+    notion_page_id: Optional[str] = None
+
+
+class WispParsedVersionUpdate(BaseModel):
+    """Request model for updating a specific parsed version (user refinement)"""
+    title: Optional[str] = None
+    description: Optional[str] = None
+    priority: Optional[Priority] = None
+    deadline: Optional[datetime] = None
+    category: Optional[str] = None

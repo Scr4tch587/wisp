@@ -11,9 +11,10 @@ import base64
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
-# Context variable to store current transcript for tool access
-# This allows tools to access the transcript even though they execute automatically
+# Context variables to store current transcript and user ID for tool access
+# This allows tools to access the transcript and user_id even though they execute automatically
 current_transcript_context: ContextVar[str] = ContextVar('current_transcript', default="")
+current_user_id_context: ContextVar[str] = ContextVar('current_user_id', default="")
 
 
 @router.websocket("/ws/voice")
@@ -205,14 +206,19 @@ async def handle_session_event(
             tool_name = event.tool.name
             result = event.output
 
-            if tool_name == "generate_wisp":
+            if tool_name == "generate_wisp_with_interpretations":
                 await websocket.send_json({
                     "type": "wisp_created",
                     "wisp": result
                 })
-            elif tool_name == "edit_wisp":
+            elif tool_name == "edit_parsed_version":
                 await websocket.send_json({
-                    "type": "wisp_updated",
+                    "type": "parsed_version_updated",
+                    "parsed_version": result
+                })
+            elif tool_name == "select_interpretation":
+                await websocket.send_json({
+                    "type": "interpretation_selected",
                     "wisp": result
                 })
             elif tool_name == "list_recent_wisps":
