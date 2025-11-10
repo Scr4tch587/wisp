@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS wisps (
 
 -- Optional: If using Supabase Auth (auth.users), you can add a FK constraint.
 -- Uncomment the following line if the auth.users table is available in your DB.
--- ALTER TABLE wisps ADD CONSTRAINT fk_wisps_user FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
+ALTER TABLE wisps ADD CONSTRAINT fk_wisps_user FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
 
 -- Indexes for common queries
 CREATE INDEX IF NOT EXISTS idx_wisps_user_id ON wisps (user_id);
@@ -89,3 +89,97 @@ CREATE TRIGGER trg_wisp_updated_at
 BEFORE UPDATE ON wisps
 FOR EACH ROW
 EXECUTE FUNCTION wisp_set_updated_at();
+
+-- ============================================================================
+-- ROW LEVEL SECURITY (RLS) POLICIES
+-- ============================================================================
+-- Enable RLS to ensure users can only access their own wisps and parsed versions.
+-- This uses Supabase's auth.uid() function to get the current authenticated user.
+
+-- Enable RLS on both tables
+ALTER TABLE wisps ENABLE ROW LEVEL SECURITY;
+ALTER TABLE wisp_parsed_versions ENABLE ROW LEVEL SECURITY;
+
+-- Policies for wisps table
+-- Users can only see/edit wisps where user_id matches their auth.uid()
+CREATE POLICY "Users can view their own wisps"
+	ON wisps
+	FOR SELECT
+	TO authenticated
+	USING (auth.uid() = user_id);
+
+CREATE POLICY "Users can insert their own wisps"
+	ON wisps
+	FOR INSERT
+	TO authenticated
+	WITH CHECK (auth.uid() = user_id);
+
+CREATE POLICY "Users can update their own wisps"
+	ON wisps
+	FOR UPDATE
+	TO authenticated
+	USING (auth.uid() = user_id)
+	WITH CHECK (auth.uid() = user_id);
+
+CREATE POLICY "Users can delete their own wisps"
+	ON wisps
+	FOR DELETE
+	TO authenticated
+	USING (auth.uid() = user_id);
+
+-- Policies for wisp_parsed_versions table
+-- These check the parent wisp's user_id since parsed_versions doesn't have user_id directly
+CREATE POLICY "Users can view their own parsed versions"
+	ON wisp_parsed_versions
+	FOR SELECT
+	TO authenticated
+	USING (
+		EXISTS (
+			SELECT 1 FROM wisps
+			WHERE wisps.id = wisp_parsed_versions.wisp_id
+			AND wisps.user_id = auth.uid()
+		)
+	);
+
+CREATE POLICY "Users can insert parsed versions for their wisps"
+	ON wisp_parsed_versions
+	FOR INSERT
+	TO authenticated
+	WITH CHECK (
+		EXISTS (
+			SELECT 1 FROM wisps
+			WHERE wisps.id = wisp_parsed_versions.wisp_id
+			AND wisps.user_id = auth.uid()
+		)
+	);
+
+CREATE POLICY "Users can update their own parsed versions"
+	ON wisp_parsed_versions
+	FOR UPDATE
+	TO authenticated
+	USING (
+		EXISTS (
+			SELECT 1 FROM wisps
+			WHERE wisps.id = wisp_parsed_versions.wisp_id
+			AND wisps.user_id = auth.uid()
+		)
+	)
+	WITH CHECK (
+		EXISTS (
+			SELECT 1 FROM wisps
+			WHERE wisps.id = wisp_parsed_versions.wisp_id
+			AND wisps.user_id = auth.uid()
+		)
+	);
+
+CREATE POLICY "Users can delete their own parsed versions"
+	ON wisp_parsed_versions
+	FOR DELETE
+	TO authenticated
+	USING (
+		EXISTS (
+			SELECT 1 FROM wisps
+			WHERE wisps.id = wisp_parsed_versions.wisp_id
+			AND wisps.user_id = auth.uid()
+		)
+	);
