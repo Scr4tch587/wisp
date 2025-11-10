@@ -16,9 +16,13 @@ variables:
 run_tests:
   stage: test
   # This job runs on a shell executor and uses Docker to run tests in a container.
+  variables:
+    # Tell git to ignore permission errors when cleaning (skip files it can't delete)
+    GIT_CLEAN_FLAGS: -ffdx -e __pycache__ -e .pytest_cache
   before_script:
     # Clean up __pycache__ and .pytest_cache from previous runs (owned by Docker root user)
-    - echo "Cleaning up cache directories from previous Docker runs..."
+    # This runs AFTER git checkout, so we clean up what git couldn't delete
+    - echo "Cleaning up cache directories that git couldn't remove..."
     - docker run --rm -v "$CI_PROJECT_DIR:$CI_PROJECT_DIR" -w "$CI_PROJECT_DIR" python:3.14 bash -c "find . -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true"
     - docker run --rm -v "$CI_PROJECT_DIR:$CI_PROJECT_DIR" -w "$CI_PROJECT_DIR" python:3.14 bash -c "find . -type d -name .pytest_cache -exec rm -rf {} + 2>/dev/null || true"
   script:
