@@ -257,6 +257,10 @@ class WispService:
         Returns:
             list: List of wisp dictionaries, sorted by created_at descending
         """
+        # FIXME: Proper test mocking needed
+        if self.supabase is None:
+            raise HTTPException(status_code=503, detail="Database not configured")
+
         try:
             query = self.supabase.table("wisps").select("*").order("created_at", desc=True)
             if limit:
