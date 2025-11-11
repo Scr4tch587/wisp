@@ -1,124 +1,73 @@
-# Wisp Frontend - React Native + Expo
+# Minimal Template
 
- **Setup Complete!**
+This is a [React Native](https://reactnative.dev/) project built with [Expo](https://expo.dev/) and [React Native Reusables](https://reactnativereusables.com).
 
-## What's Ready
-
--  Expo with React Native
--  NativeWind (Tailwind CSS)
--  Expo Router (file-based navigation)
--  Zustand (state management)
--  Basic screens (Home, Capture, Review)
--  WebSocket service (skeleton)
--  API service (skeleton)
--  Voice capture hook (skeleton)
-
-## Start Development
+It was initialized using the following command:
 
 ```bash
-bun start -- --tunnel
-# or
-npm start -- --tunnel
+npx @react-native-reusables/cli@latest init -t frontend
 ```
 
-Then:
-- Press `i` for iOS simulator (Mac only)
-- Press `a` for Android emulator
-- Press `w` for web
-- Scan QR with Expo Go app on phone
+## Getting Started
 
-## Project Structure
-
-```
-frontend/
-├── app/                  # Expo Router screens
-│   ├── _layout.tsx      # Root layout
-│   ├── index.tsx        # Home screen 
-│   ├── capture.tsx      # Voice capture 
-│   └── review.tsx       # Task review 
-│
-├── components/
-│   └── ui/              # Add UI components here
-│
-├── services/
-│   ├── api.ts          # HTTP API calls 
-│   └── websocket.ts    # WebSocket connection 
-│
-├── hooks/
-│   └── useVoiceCapture.ts  # Voice recording hook
-│
-├── stores/
-│   └── wispStore.ts    # Zustand state 
-│
-├── lib/
-│   └── utils.ts        # Utilities (cn helper) 
-│
-├── global.css          # Tailwind styles 
-├── tailwind.config.js  # Tailwind config 
-└── .env                # Environment vars 
-```
-
-## Using Tailwind (NativeWind)
-
-```tsx
-<View className="flex-1 bg-white p-4">
-  <Text className="text-gray-900 text-2xl font-bold">
-    Hello Wisp!
-  </Text>
-</View>
-```
-
-## Adding React Native Reusables Components
+To run the development server:
 
 ```bash
-# Add components as needed
-bunx @react-native-reusables/cli@latest add button
-bunx @react-native-reusables/cli@latest add card
-bunx @react-native-reusables/cli@latest add input
+    npm run dev
+    # or
+    yarn dev
+    # or
+    pnpm dev
+    # or
+    bun dev
 ```
 
-Components will be added to `components/ui/`
+This will start the Expo Dev Server. Open the app in:
 
-## Connecting to Backend
+- **iOS**: press `i` to launch in the iOS simulator _(Mac only)_
+- **Android**: press `a` to launch in the Android emulator
+- **Web**: press `w` to run in a browser
 
-Make sure backend is running:
+You can also scan the QR code using the [Expo Go](https://expo.dev/go) app on your device. This project fully supports running in Expo Go for quick testing on physical devices.
+
+## Adding components
+
+You can add more reusable components using the CLI:
 
 ```bash
-cd ../backend
-python3 -m uvicorn app.main:app --reload
+npx react-native-reusables/cli@latest add [...components]
 ```
 
-Backend should be at: `http://localhost:8000`
+> e.g. `npx react-native-reusables/cli@latest add input textarea`
 
-## Environment Variables
+If you don't specify any component names, you'll be prompted to select which components to add interactively. Use the `--all` flag to install all available components at once.
 
-Update `.env` if needed:
+## Project Features
 
-```env
-EXPO_PUBLIC_API_URL=http://localhost:8000/api/v1
-EXPO_PUBLIC_WS_URL=ws://localhost:8000/api/v1
-```
+- ⚛️ Built with [Expo Router](https://expo.dev/router)
+- 🎨 Styled with [Tailwind CSS](https://tailwindcss.com/) via [Nativewind](https://www.nativewind.dev/)
+- 📦 UI powered by [React Native Reusables](https://github.com/founded-labs/react-native-reusables)
+- 🚀 New Architecture enabled
+- 🔥 Edge to Edge enabled
+- 📱 Runs on iOS, Android, and Web
 
-For physical devices, use your computer's IP instead of localhost:
+## Learn More
 
-```env
-EXPO_PUBLIC_API_URL=http://192.168.1.X:8000/api/v1
-EXPO_PUBLIC_WS_URL=ws://192.168.1.X:8000/api/v1
-```
+To dive deeper into the technologies used:
 
-## Next Steps
-
-1. **Implement WebSocket connection** in `services/websocket.ts`
-2. **Implement voice recording** in `hooks/useVoiceCapture.ts`
-3. **Connect capture screen** to WebSocket and voice hook
-4. **Add UI components** from react-native-reusables
-5. **Implement Zustand store actions** for API calls
-
-## Resources
-
-- [NativeWind Docs](https://www.nativewind.dev)
-- [Expo Router Docs](https://docs.expo.dev/router)
+- [React Native Docs](https://reactnative.dev/docs/getting-started)
+- [Expo Docs](https://docs.expo.dev/)
+- [Nativewind Docs](https://www.nativewind.dev/)
 - [React Native Reusables](https://reactnativereusables.com)
-- [Zustand Docs](https://docs.pmnd.rs/zustand)
+
+## Deploy with EAS
+
+The easiest way to deploy your app is with [Expo Application Services (EAS)](https://expo.dev/eas).
+
+- [EAS Build](https://docs.expo.dev/build/introduction/)
+- [EAS Updates](https://docs.expo.dev/eas-update/introduction/)
+- [EAS Submit](https://docs.expo.dev/submit/introduction/)
 
 ---
+
+If you enjoy using React Native Reusables, please consider giving it a ⭐ on [GitHub](https://github.com/founded-labs/react-native-reusables). Your support means a lot!
