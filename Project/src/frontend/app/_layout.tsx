@@ -5,7 +5,9 @@ import { ThemeProvider } from '@react-navigation/native';
 import { PortalHost } from '@rn-primitives/portal';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useColorScheme } from 'nativewind';
+import { useFonts, Manrope_400Regular, Manrope_500Medium, Manrope_600SemiBold, Manrope_700Bold } from '@expo-google-fonts/manrope';
+import * as SplashScreen from 'expo-splash-screen';
+import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 export {
@@ -13,18 +15,32 @@ export {
   ErrorBoundary,
 } from 'expo-router';
 
+// Keep splash screen visible while fonts load
+SplashScreen.preventAutoHideAsync();
+
 export default function RootLayout() {
-  const { colorScheme } = useColorScheme();
+  const [fontsLoaded] = useFonts({
+    Manrope_400Regular,
+    Manrope_500Medium,
+    Manrope_600SemiBold,
+    Manrope_700Bold,
+  });
+
+  useEffect(() => {
+    if (fontsLoaded) {
+      SplashScreen.hideAsync();
+    }
+  }, [fontsLoaded]);
+
+  if (!fontsLoaded) {
+    return null;
+  }
 
   return (
     <SafeAreaProvider>
-      <ThemeProvider value={NAV_THEME[colorScheme ?? 'light']}>
-        <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
-        <Stack initialRouteName="sign-in" screenOptions={{ headerShown: false }}>
-          <Stack.Screen name="sign-in" />
-          <Stack.Screen name="sign-up" />
-          <Stack.Screen name="dashboard" />
-        </Stack>
+      <ThemeProvider value={NAV_THEME.light}>
+        <StatusBar style="dark" />
+        <Stack screenOptions={{ headerShown: false }} />
         <PortalHost />
       </ThemeProvider>
     </SafeAreaProvider>

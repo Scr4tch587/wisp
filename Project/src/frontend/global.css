@@ -2,57 +2,59 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Wisp Core Design System - Calm Intelligence */
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 0 0% 3.9%;
-    --card: 0 0% 100%;
-    --card-foreground: 0 0% 3.9%;
+    --background: 210 40% 98%; /* #F8FAFC */
+    --foreground: 222 47% 11%; /* #1E293B */
+    --card: 0 0% 100%; /* white */
+    --card-foreground: 222 47% 11%;
     --popover: 0 0% 100%;
-    --popover-foreground: 0 0% 3.9%;
-    --primary: 173 80% 32%;
+    --popover-foreground: 222 47% 11%;
+    --primary: 239 84% 65%; /* #5B5DF0 - Indigo */
     --primary-foreground: 0 0% 100%;
-    --secondary: 175 40% 94%;
-    --secondary-foreground: 174 32% 28%;
-    --muted: 180 40% 96%;
-    --muted-foreground: 174 16% 42%;
-    --accent: 174 52% 92%;
-    --accent-foreground: 174 46% 20%;
-    --destructive: 0 84.2% 60.2%;
-    --border: 0 0% 89.8%;
-    --input: 0 0% 89.8%;
-    --ring: 0 0% 63%;
-    --radius: 0.625rem;
-    --chart-1: 12 76% 61%;
-    --chart-2: 173 58% 39%;
-    --chart-3: 197 37% 24%;
-    --chart-4: 43 74% 66%;
-    --chart-5: 27 87% 67%;
+    --secondary: 210 40% 96%;
+    --secondary-foreground: 222 47% 11%;
+    --muted: 210 40% 96%;
+    --muted-foreground: 215 16% 47%; /* #64748B */
+    --accent: 28 100% 71%; /* #FFB86C - Peach */
+    --accent-foreground: 222 47% 11%;
+    --destructive: 0 84% 60%;
+    --border: 214 32% 91%; /* #E2E8F0 */
+    --input: 214 32% 91%;
+    --ring: 239 84% 65%;
+    --radius: 1rem; /* 16px */
+    --chart-1: 239 84% 65%;
+    --chart-2: 28 100% 71%;
+    --chart-3: 215 16% 47%;
+    --chart-4: 210 40% 96%;
+    --chart-5: 222 47% 11%;
   }
 
   .dark:root {
-    --background: 0 0% 3.9%;
-    --foreground: 0 0% 98%;
-    --card: 0 0% 3.9%;
-    --card-foreground: 0 0% 98%;
-    --popover: 0 0% 3.9%;
-    --popover-foreground: 0 0% 98%;
-    --primary: 173 75% 40%;
-    --primary-foreground: 0 0% 5%;
-    --secondary: 182 33% 18%;
-    --secondary-foreground: 180 38% 90%;
-    --muted: 188 35% 14%;
-    --muted-foreground: 180 26% 78%;
-    --accent: 185 34% 22%;
-    --accent-foreground: 173 45% 90%;
-    --destructive: 0 70.9% 59.4%;
-    --border: 0 0% 14.9%;
-    --input: 0 0% 14.9%;
-    --ring: 300 0% 45%;
-    --chart-1: 220 70% 50%;
-    --chart-2: 160 60% 45%;
-    --chart-3: 30 80% 55%;
-    --chart-4: 280 65% 60%;
-    --chart-5: 340 75% 55%;
+    /* Minimal dark theme (not currently active) */
+    --background: 222 47% 11%;
+    --foreground: 210 40% 98%;
+    --card: 217 33% 17%;
+    --card-foreground: 210 40% 98%;
+    --popover: 217 33% 17%;
+    --popover-foreground: 210 40% 98%;
+    --primary: 239 84% 75%;
+    --primary-foreground: 222 47% 11%;
+    --secondary: 217 33% 17%;
+    --secondary-foreground: 210 40% 98%;
+    --muted: 217 33% 17%;
+    --muted-foreground: 215 20% 65%;
+    --accent: 28 100% 71%;
+    --accent-foreground: 222 47% 11%;
+    --destructive: 0 84% 60%;
+    --border: 217 33% 17%;
+    --input: 217 33% 17%;
+    --ring: 239 84% 75%;
+    --chart-1: 239 84% 75%;
+    --chart-2: 28 100% 71%;
+    --chart-3: 215 20% 65%;
+    --chart-4: 217 33% 17%;
+    --chart-5: 210 40% 98%;
   }
 }

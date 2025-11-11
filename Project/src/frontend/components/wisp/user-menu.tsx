@@ -35,7 +35,10 @@ export function UserMenu({ className }: UserMenuProps) {
     <>
       <Pressable
         className={cn(
-          'flex-row items-center gap-3 rounded-full border border-border/70 bg-card/90 px-3 py-2',
+          'flex-row items-center gap-3 rounded-full border px-3 py-2',
+          open
+            ? 'border-primary/50 bg-primary/10'
+            : 'border-border/70 bg-card/90',
           className
         )}
         onPress={() => setOpen((prev) => !prev)}>
@@ -44,54 +47,69 @@ export function UserMenu({ className }: UserMenuProps) {
           <Text className="text-sm font-semibold text-foreground">William Yang</Text>
           <Text className="text-xs text-muted-foreground">Product, Wisp</Text>
         </View>
-        <Icon as={ChevronDownIcon} className="text-muted-foreground" size={18} />
+        <Icon
+          as={ChevronDownIcon}
+          className={cn('text-muted-foreground transition-transform', open && 'rotate-180')}
+          size={18}
+        />
       </Pressable>
 
       {open ? (
         <Portal name="user-menu">
-          <Pressable className="absolute inset-0" onPress={() => setOpen(false)} />
-          <Card className="absolute right-4 top-16 w-72 border-border/90 bg-card shadow-xl">
-            <CardHeader className="gap-3 pb-2">
-              <View className="flex-row items-center gap-3">
-                <Avatar label="wy" size={48} />
-                <View className="flex-1">
-                  <Text className="text-base font-semibold text-foreground">William Yang</Text>
-                  <Text className="text-xs text-muted-foreground">william@wisp.ai</Text>
-                </View>
-              </View>
-              <Badge variant="outline" className="w-max border-primary/30 bg-primary/5">
-                <Text className="text-[11px] font-semibold uppercase tracking-wide text-primary">
-                  Founder workspace
-                </Text>
-              </Badge>
-            </CardHeader>
-            <CardContent className="gap-2 pb-2">
-              {MENU_ITEMS.map((item) => (
-                <Pressable
-                  key={item.id}
-                  className="flex-row items-center gap-3 rounded-2xl px-2 py-3 active:bg-accent/60">
-                  <View className="rounded-2xl bg-secondary p-2">
-                    <Icon as={item.icon} className="text-primary" size={18} />
-                  </View>
+          {/* Dark backdrop overlay */}
+          <Pressable
+            className="absolute inset-0 bg-black/40"
+            onPress={() => setOpen(false)}
+          />
+          {/* Menu card - positioned with safe margins */}
+          <View className="absolute inset-x-4 top-20 items-end">
+            <Card className="w-full max-w-sm border-border/90 bg-card shadow-2xl">
+              <CardHeader className="gap-3 pb-2">
+                <View className="flex-row items-center gap-3">
+                  <Avatar label="wy" size={48} />
                   <View className="flex-1">
-                    <Text className="text-sm font-semibold text-foreground">{item.label}</Text>
-                    {item.hint ? (
-                      <Text className="text-xs text-muted-foreground">{item.hint}</Text>
-                    ) : null}
+                    <Text className="text-base font-semibold text-foreground">William Yang</Text>
+                    <Text className="text-xs text-muted-foreground">william@wisp.ai</Text>
                   </View>
-                </Pressable>
-              ))}
-            </CardContent>
-            <Separator />
-            <CardFooter className="flex gap-3">
-              <Button variant="outline" className="flex-1 rounded-2xl border-dashed">
-                <Text className="text-sm font-semibold text-foreground">Invite teammate</Text>
-              </Button>
-              <Button className="rounded-2xl bg-primary px-5">
-                <Text className="text-sm font-semibold text-primary-foreground">Upgrade</Text>
-              </Button>
-            </CardFooter>
-          </Card>
+                </View>
+                <Badge variant="outline" className="w-max border-primary/30 bg-primary/5">
+                  <Text className="text-[11px] font-semibold uppercase tracking-wide text-primary">
+                    Founder workspace
+                  </Text>
+                </Badge>
+              </CardHeader>
+              <CardContent className="gap-2 pb-2">
+                {MENU_ITEMS.map((item) => (
+                  <Pressable
+                    key={item.id}
+                    onPress={() => {
+                      setOpen(false);
+                      // TODO: Handle menu item action
+                    }}
+                    className="flex-row items-center gap-3 rounded-2xl px-2 py-3 active:bg-accent/60">
+                    <View className="rounded-2xl bg-secondary p-2">
+                      <Icon as={item.icon} className="text-primary" size={18} />
+                    </View>
+                    <View className="flex-1">
+                      <Text className="text-sm font-semibold text-foreground">{item.label}</Text>
+                      {item.hint ? (
+                        <Text className="text-xs text-muted-foreground">{item.hint}</Text>
+                      ) : null}
+                    </View>
+                  </Pressable>
+                ))}
+              </CardContent>
+              <Separator />
+              <CardFooter className="flex gap-3">
+                <Button variant="outline" className="flex-1 rounded-2xl border-dashed">
+                  <Text className="text-sm font-semibold text-foreground">Invite teammate</Text>
+                </Button>
+                <Button className="rounded-2xl bg-primary px-5">
+                  <Text className="text-sm font-semibold text-primary-foreground">Upgrade</Text>
+                </Button>
+              </CardFooter>
+            </Card>
+          </View>
         </Portal>
       ) : null}
     </>
