@@ -1,4 +1,4 @@
-import "./global.css";
+// Remove or comment this line: import "./global.css";
 import { registerRootComponent } from "expo";
 import { ExpoRoot } from "expo-router";
 
