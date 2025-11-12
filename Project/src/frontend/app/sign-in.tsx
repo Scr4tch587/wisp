@@ -15,15 +15,33 @@ export default function SignInScreen() {
 
       {/* Mesh gradient background */}
       <MeshGradientView
-        columns={2}
-        rows={2}
-        points={[
-          [0, 0],   // Top-left
-          [1, 0],   // Top-right
-          [0, 1],   // Bottom-left
-          [1, 1],   // Bottom-right
-        ]}
-        colors={['#E0E7FF', '#EDE9FE', '#FCE7F3', '#FEF9C3']}
+        columns={3}
+        rows={3}
+        smoothsColors
+        resolution={{ x: 3, y: 3 }}
+              points={[
+  [0.0, 0.0],
+  [0.5, 0.0],
+  [1.0, 0.0],
+  [0.0, 0.5],
+  [0.5, 0.5],
+  [1.0, 0.5],
+  [0.0, 1.0],
+  [0.5, 1.0],
+  [1.0, 1.0],
+]}
+
+        colors={[
+  '#E7EDFB', // soft sky blue
+  '#DEE9FD', // periwinkle (kept)
+  '#EDEBFB', // lavender-neutral
+  '#E4F0FA', // bluish-gray
+  '#e4e6ff', // lilac tint (kept tone)
+  '#F2E8F7', // faint purple-pink
+  '#DCEEFF', // cool cyan
+  '#E2F2FF', // light ice blue
+  '#F4ECF8', // soft neutral fade
+]}
         style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
       />
 
@@ -33,7 +51,7 @@ export default function SignInScreen() {
             {/* Logo/Brand */}
             <View className="mb-10 items-center">
               <Image
-                source={require('@/assets/images/temp_logo.png')}
+                source={require('@/assets/images/wisp_logo.png')}
                 style={{ width: 80, height: 80, marginBottom: 10 }}
                 resizeMode="contain"
               />

@@ -39,6 +39,7 @@ export function SiriOrb({
   // Shared values for smooth looping animations
   const rotation = useSharedValue(0);
   const containerScale = useSharedValue(1);
+  const pulsate = useSharedValue(1);
   const blob1Scale = useSharedValue(1);
   const blob2Scale = useSharedValue(1);
   const blob3Scale = useSharedValue(1);
@@ -81,14 +82,23 @@ export function SiriOrb({
     );
   }, []);
 
-  // Handle container scale based on recording state
+  // Handle container scale and pulsate based on recording state
   React.useEffect(() => {
     if (isRecording) {
-      // When listening: expand the entire container
-      containerScale.value = withTiming(1.2, { duration: 400, easing: Easing.out(Easing.ease) });
+      // When listening: subtle expansion with smooth pulsate
+      containerScale.value = withTiming(1.05, { duration: 250, easing: Easing.out(Easing.cubic) });
+      pulsate.value = withRepeat(
+        withSequence(
+          withTiming(1.06, { duration: 1200, easing: Easing.inOut(Easing.ease) }),
+          withTiming(1, { duration: 1200, easing: Easing.inOut(Easing.ease) })
+        ),
+        -1,
+        true
+      );
     } else {
-      // When idle: return to normal size
-      containerScale.value = withTiming(1, { duration: 400, easing: Easing.inOut(Easing.ease) });
+      // When idle: return to normal size and stop pulsating
+      containerScale.value = withTiming(1, { duration: 300, easing: Easing.inOut(Easing.ease) });
+      pulsate.value = withTiming(1, { duration: 300 });
     }
   }, [isRecording]);
 
@@ -127,7 +137,7 @@ export function SiriOrb({
   });
 
   const containerAnimatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: containerScale.value }],
+    transform: [{ scale: containerScale.value * pulsate.value }],
   }));
 
   return (
