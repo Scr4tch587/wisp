@@ -19,9 +19,9 @@ type MenuItem = {
 };
 
 const MENU_ITEMS: MenuItem[] = [
-  { id: 'profile', icon: UserRoundIcon, label: 'Profile', hint: 'Edit avatar + bio' },
-  { id: 'settings', icon: SettingsIcon, label: 'Settings', hint: 'Integrations, Language' },
-  { id: 'logout', icon: LogOutIcon, label: 'Log out', hint: 'Safely disconnect' },
+  { id: 'profile', icon: UserRoundIcon, label: 'Profile' },
+  { id: 'settings', icon: SettingsIcon, label: 'Settings' },
+  { id: 'logout', icon: LogOutIcon, label: 'Log out' },
 ];
 
 type UserMenuProps = {
@@ -83,14 +83,9 @@ export function UserMenu({ className }: UserMenuProps) {
                       }
                     }}
                     className="flex-row items-center gap-3 rounded-2xl px-2 py-2.5 active:bg-secondary">
-                    <View className="rounded-full p-2" style={{ backgroundColor: '#F5F5F5' }}>
-                      <Icon as={item.icon} className="text-foreground" size={18} />
-                    </View>
+                    <Icon as={item.icon} className="text-foreground" size={18} />
                     <View className="flex-1">
                       <Text className="text-sm font-semibold text-foreground">{item.label}</Text>
-                      {item.hint ? (
-                        <Text className="text-xs text-muted-foreground">{item.hint}</Text>
-                      ) : null}
                     </View>
                   </Pressable>
                 ))}

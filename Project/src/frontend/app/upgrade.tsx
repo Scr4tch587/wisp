@@ -23,7 +23,6 @@ const PLANS = [
     cadence: '/month',
     highlight: 'For power individual contributors',
     perks: ['Unlimited wisps', 'Live highlights', 'Priority transcription'],
-    icon: SparklesIcon,
     accent: '#C7D2FE',
   },
   {
@@ -33,7 +32,6 @@ const PLANS = [
     cadence: '/month',
     highlight: 'Best for teams with heavy workflows',
     perks: ['Premium integrations', 'Workspace templates', 'VIP support'],
-    icon: CrownIcon,
     accent: '#DDD6FE',
   },
 ];
@@ -72,11 +70,6 @@ export default function UpgradeScreen() {
                 </Text>
               </View>
               <View className="items-end justify-end gap-2">
-                {plan.icon ? (
-                  <View className="rounded-full p-2" style={{ backgroundColor: plan.accent }}>
-                    <plan.icon size={18} color="#4B4ACF" />
-                  </View>
-                ) : null}
                 <View className="rounded-full px-3 py-1" style={{ backgroundColor: plan.accent }}>
                   <Text className="text-xs font-semibold" style={{ fontFamily: 'Manrope_600SemiBold', color: '#111827' }}>
                     {plan.price} {plan.cadence}
