@@ -5,7 +5,7 @@ import * as React from 'react';
 type LabelProps = React.ComponentProps<typeof Text>;
 
 function Label({ className, ...props }: LabelProps) {
-  return <Text variant="small" className={cn('text-muted-foreground', className)} {...props} />;
+  return <Text variant="small" className={cn('text-foreground font-medium', className)} {...props} />;
 }
 
 export { Label };

@@ -11,10 +11,11 @@ import { View } from 'react-native';
 
 type SignUpFormProps = {
   onSubmit?: () => void;
+  onContinueWithGoogle?: () => void;
   className?: string;
 };
 
-export function SignUpForm({ onSubmit, className }: SignUpFormProps) {
+export function SignUpForm({ onSubmit, onContinueWithGoogle, className }: SignUpFormProps) {
   const [fullName, setFullName] = React.useState('');
   const [email, setEmail] = React.useState('');
   const [company, setCompany] = React.useState('');
@@ -22,48 +23,44 @@ export function SignUpForm({ onSubmit, className }: SignUpFormProps) {
 
   return (
     <Card className={className}>
-      <CardHeader className="gap-3">
-        <CardTitle className="text-left text-3xl text-foreground">Create your workspace</CardTitle>
-        <CardDescription className="text-left text-base text-muted-foreground">
-          Spin up Wisp for your team in less than a minute. Unlimited voice captures, realtime
-          transcripts, and seamless tool calls.
-        </CardDescription>
+      <CardHeader className="gap-2">
+        <CardTitle className="text-left text-2xl text-foreground">Create account</CardTitle>
       </CardHeader>
       <CardContent className="gap-4">
-        <View className="gap-1.5">
-          <Label>Full name</Label>
-          <View className="relative">
-            <Icon as={UserRoundIcon} className="absolute left-4 top-3.5 text-muted-foreground" size={18} />
-            <Input className="pl-11" placeholder="Marin Ellis" value={fullName} onChangeText={setFullName} />
+        <Button
+          variant="outline"
+          className="flex-row items-center justify-center gap-2 rounded-xl border border-border"
+          onPress={onContinueWithGoogle}>
+          <View className="h-5 w-5 items-center justify-center rounded-full bg-primary/10">
+            <Text className="text-sm font-semibold text-primary">G</Text>
           </View>
+          <Text className="text-sm font-medium text-foreground">Continue with Google</Text>
+        </Button>
+
+        <View className="flex-row items-center gap-3">
+          <Separator className="flex-1" />
+          <Text className="text-xs uppercase tracking-wider text-muted-foreground">OR</Text>
+          <Separator className="flex-1" />
         </View>
-        <View className="gap-1.5">
-          <Label>Work email</Label>
-          <View className="relative">
-            <Icon as={MailIcon} className="absolute left-4 top-3.5 text-muted-foreground" size={18} />
+
+        <View className="gap-3">
+          <View className="gap-1.5">
+            <Label>Name</Label>
+            <Input placeholder="Alex Kim" value={fullName} onChangeText={setFullName} />
+          </View>
+          <View className="gap-1.5">
+            <Label>Email</Label>
             <Input
               keyboardType="email-address"
               autoCapitalize="none"
-              className="pl-11"
-              placeholder="you@company.com"
+              placeholder="you@example.com"
               value={email}
               onChangeText={setEmail}
             />
           </View>
-        </View>
-        <View className="gap-1.5">
-          <Label>Company</Label>
-          <View className="relative">
-            <Icon as={Building2Icon} className="absolute left-4 top-3.5 text-muted-foreground" size={18} />
-            <Input className="pl-11" placeholder="Wisp Labs" value={company} onChangeText={setCompany} />
-          </View>
-        </View>
-        <View className="gap-1.5">
-          <Label>Create password</Label>
-          <View className="relative">
-            <Icon as={LockIcon} className="absolute left-4 top-3.5 text-muted-foreground" size={18} />
+          <View className="gap-1.5">
+            <Label>Password</Label>
             <Input
-              className="pl-11"
               secureTextEntry
               placeholder="••••••••"
               value={password}
@@ -71,24 +68,11 @@ export function SignUpForm({ onSubmit, className }: SignUpFormProps) {
             />
           </View>
         </View>
-
-        <Separator className="my-2" />
-
-        <View className="rounded-2xl bg-secondary/60 p-3">
-          <Text className="text-sm text-muted-foreground">
-            Invite teammates after signup to share previous wisps, keep tool credentials in sync, and
-            review decisions together.
-          </Text>
-        </View>
       </CardContent>
-      <CardFooter className="flex flex-col gap-4">
-        <Button className="w-full rounded-2xl bg-primary py-3" onPress={onSubmit}>
-          <Text className="text-base font-semibold text-primary-foreground">Create workspace</Text>
+      <CardFooter className="flex flex-col gap-3">
+        <Button className="w-full rounded-xl bg-primary" onPress={onSubmit}>
+          Continue
         </Button>
-        <Text className="text-center text-xs text-muted-foreground">
-          We’ll email a verification link and guide you through connecting Wisp to Notion, Jira, or
-          custom MCP tools later.
-        </Text>
       </CardFooter>
     </Card>
   );

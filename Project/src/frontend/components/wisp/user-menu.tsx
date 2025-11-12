@@ -34,24 +34,9 @@ export function UserMenu({ className }: UserMenuProps) {
   return (
     <>
       <Pressable
-        className={cn(
-          'flex-row items-center gap-3 rounded-full border px-3 py-2',
-          open
-            ? 'border-primary/50 bg-primary/10'
-            : 'border-border/70 bg-card/90',
-          className
-        )}
+        className={cn('rounded-full', className)}
         onPress={() => setOpen((prev) => !prev)}>
-        <Avatar label="wy" size={40} />
-        <View className="mr-1 flex-1">
-          <Text className="text-sm font-semibold text-foreground">William Yang</Text>
-          <Text className="text-xs text-muted-foreground">Product, Wisp</Text>
-        </View>
-        <Icon
-          as={ChevronDownIcon}
-          className={cn('text-muted-foreground transition-transform', open && 'rotate-180')}
-          size={18}
-        />
+        <Avatar label="WY" size={36} />
       </Pressable>
 
       {open ? (
@@ -64,7 +49,7 @@ export function UserMenu({ className }: UserMenuProps) {
           {/* Menu card - positioned with safe margins */}
           <View className="absolute inset-x-4 top-20 items-end">
             <Card className="w-full max-w-sm border-border/90 bg-card shadow-2xl">
-              <CardHeader className="gap-3 pb-2">
+              <CardHeader className="gap-2.5 pb-3">
                 <View className="flex-row items-center gap-3">
                   <Avatar label="wy" size={48} />
                   <View className="flex-1">
@@ -72,13 +57,15 @@ export function UserMenu({ className }: UserMenuProps) {
                     <Text className="text-xs text-muted-foreground">william@wisp.ai</Text>
                   </View>
                 </View>
-                <Badge variant="outline" className="w-max border-primary/30 bg-primary/5">
-                  <Text className="text-[11px] font-semibold uppercase tracking-wide text-primary">
-                    Founder workspace
-                  </Text>
-                </Badge>
+                <View className="self-start">
+                  <Badge variant="outline" className="border-primary/30 bg-primary/5 px-3 py-1">
+                    <Text className="text-[10px] font-semibold uppercase tracking-wide text-primary">
+                      Pro
+                    </Text>
+                  </Badge>
+                </View>
               </CardHeader>
-              <CardContent className="gap-2 pb-2">
+              <CardContent className="gap-1.5 py-2">
                 {MENU_ITEMS.map((item) => (
                   <Pressable
                     key={item.id}
@@ -86,7 +73,7 @@ export function UserMenu({ className }: UserMenuProps) {
                       setOpen(false);
                       // TODO: Handle menu item action
                     }}
-                    className="flex-row items-center gap-3 rounded-2xl px-2 py-3 active:bg-accent/60">
+                    className="flex-row items-center gap-3 rounded-2xl px-2 py-2.5 active:bg-secondary">
                     <View className="rounded-2xl bg-secondary p-2">
                       <Icon as={item.icon} className="text-primary" size={18} />
                     </View>
@@ -100,12 +87,12 @@ export function UserMenu({ className }: UserMenuProps) {
                 ))}
               </CardContent>
               <Separator />
-              <CardFooter className="flex gap-3">
-                <Button variant="outline" className="flex-1 rounded-2xl border-dashed">
+              <CardFooter className="flex-row items-center gap-3 pt-3 pb-4">
+                <Button variant="outline" className="flex-1 rounded-2xl h-10 items-center justify-center">
                   <Text className="text-sm font-semibold text-foreground">Invite teammate</Text>
                 </Button>
-                <Button className="rounded-2xl bg-primary px-5">
-                  <Text className="text-sm font-semibold text-primary-foreground">Upgrade</Text>
+                <Button className="rounded-2xl bg-primary h-10 px-5 items-center justify-center">
+                  Upgrade
                 </Button>
               </CardFooter>
             </Card>

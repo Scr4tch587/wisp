@@ -1,36 +1,36 @@
 import { DarkTheme, DefaultTheme, type Theme } from '@react-navigation/native';
  
-// Wisp Core Design System
+// Wisp Core Design System - Light Mode
 // Primary: #5B5DF0 (Indigo) - Calm Intelligence
-// Accent: #FFB86C (Peach) - Warm Confidence
-// Background: #F8FAFC - Clean Canvas
+// Background: #FFFFFF - Pure White
+// Text: #000000 - Pure Black
 
 export const THEME = {
   light: {
-    background: 'hsl(210 40% 98%)', // #F8FAFC - soft off-white
-    foreground: 'hsl(222 47% 11%)', // #1E293B - deep slate
-    card: 'hsl(0 0% 100%)', // white cards
-    cardForeground: 'hsl(222 47% 11%)',
+    background: 'hsl(0 0% 100%)', // #FFFFFF - pure white
+    foreground: 'hsl(0 0% 0%)', // #000000 - pure black
+    card: 'hsl(0 0% 98%)', // #FAFAFA - very subtle gray for cards
+    cardForeground: 'hsl(0 0% 0%)',
     popover: 'hsl(0 0% 100%)',
-    popoverForeground: 'hsl(222 47% 11%)',
-    primary: 'hsl(239 84% 65%)', // #5B5DF0 - indigo primary
+    popoverForeground: 'hsl(0 0% 0%)',
+    primary: 'hsl(239 84% 60%)', // #4B4ACF - slightly darker indigo
     primaryForeground: 'hsl(0 0% 100%)', // white text on primary
-    secondary: 'hsl(210 40% 96%)', // subtle gray for secondary elements
-    secondaryForeground: 'hsl(222 47% 11%)',
-    muted: 'hsl(210 40% 96%)',
-    mutedForeground: 'hsl(215 16% 47%)', // #64748B - muted slate
-    accent: 'hsl(28 100% 71%)', // #FFB86C - peach accent
-    accentForeground: 'hsl(222 47% 11%)',
+    secondary: 'hsl(0 0% 96%)', // #F5F5F5 - light gray for hover
+    secondaryForeground: 'hsl(0 0% 0%)',
+    muted: 'hsl(0 0% 96%)',
+    mutedForeground: 'hsl(0 0% 45%)', // #737373 - medium gray
+    accent: 'hsl(0 0% 96%)', // subtle gray instead of orange
+    accentForeground: 'hsl(0 0% 0%)',
     destructive: 'hsl(0 84% 60%)',
-    border: 'hsl(214 32% 91%)', // #E2E8F0 - subtle borders
-    input: 'hsl(214 32% 91%)',
-    ring: 'hsl(239 84% 65%)', // primary color for focus rings
-    radius: '1rem', // 16px - more generous rounded corners
-    chart1: 'hsl(239 84% 65%)',
-    chart2: 'hsl(28 100% 71%)',
-    chart3: 'hsl(215 16% 47%)',
-    chart4: 'hsl(210 40% 96%)',
-    chart5: 'hsl(222 47% 11%)',
+    border: 'hsl(0 0% 90%)', // #E5E5E5 - neutral gray borders
+    input: 'hsl(0 0% 90%)',
+    ring: 'hsl(239 84% 60%)', // primary color for focus rings
+    radius: '1rem',
+    chart1: 'hsl(239 84% 60%)',
+    chart2: 'hsl(0 0% 45%)',
+    chart3: 'hsl(0 0% 60%)',
+    chart4: 'hsl(0 0% 96%)',
+    chart5: 'hsl(0 0% 0%)',
   },
   dark: {
     // Keep minimal dark theme for future use (not currently active)
@@ -65,12 +65,13 @@ export const NAV_THEME: Record<'light' | 'dark', Theme> = {
   light: {
     ...DefaultTheme,
     colors: {
-      background: THEME.light.background,
-      border: THEME.light.border,
-      card: THEME.light.card,
-      notification: THEME.light.destructive,
-      primary: THEME.light.primary,
-      text: THEME.light.foreground,
+      ...DefaultTheme.colors,
+      background: '#FFFFFF',
+      border: '#E5E5E5',
+      card: '#FAFAFA',
+      notification: 'hsl(0 84% 60%)',
+      primary: '#4B4ACF',
+      text: '#000000',
     },
   },
   dark: {
