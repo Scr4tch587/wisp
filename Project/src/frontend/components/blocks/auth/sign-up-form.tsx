@@ -7,7 +7,7 @@ import { Separator } from '@/components/ui/separator';
 import { Text } from '@/components/ui/text';
 import { MailIcon, LockIcon, UserRoundIcon, Building2Icon } from 'lucide-react-native';
 import * as React from 'react';
-import { View } from 'react-native';
+import { View, Image } from 'react-native';
 
 type SignUpFormProps = {
   onSubmit?: () => void;
@@ -31,9 +31,11 @@ export function SignUpForm({ onSubmit, onContinueWithGoogle, className }: SignUp
           variant="outline"
           className="flex-row items-center justify-center gap-2 rounded-xl border border-border"
           onPress={onContinueWithGoogle}>
-          <View className="h-5 w-5 items-center justify-center rounded-full bg-primary/10">
-            <Text className="text-sm font-semibold text-primary">G</Text>
-          </View>
+          <Image
+            source={require('@/assets/images/google_icon.png')}
+            style={{ width: 20, height: 20 }}
+            resizeMode="contain"
+          />
           <Text className="text-sm font-medium text-foreground">Continue with Google</Text>
         </Button>
 

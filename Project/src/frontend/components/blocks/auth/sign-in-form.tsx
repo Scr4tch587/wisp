@@ -9,7 +9,7 @@ import { Text } from '@/components/ui/text';
 import { cn } from '@/lib/utils';
 import { MailIcon, LockIcon, SparklesIcon } from 'lucide-react-native';
 import * as React from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, View, Image } from 'react-native';
 
 type SignInFormProps = {
   onSubmit?: () => void;
@@ -31,9 +31,11 @@ export function SignInForm({ onSubmit, onContinueWithGoogle, className }: SignIn
           variant="outline"
           className="flex-row items-center justify-center gap-2 rounded-xl border border-border"
           onPress={onContinueWithGoogle}>
-          <View className="h-5 w-5 items-center justify-center rounded-full bg-primary/10">
-            <Text className="text-sm font-semibold text-primary">G</Text>
-          </View>
+          <Image
+            source={require('@/assets/images/google_icon.png')}
+            style={{ width: 20, height: 20 }}
+            resizeMode="contain"
+          />
           <Text className="text-sm font-medium text-foreground">Continue with Google</Text>
         </Button>
 

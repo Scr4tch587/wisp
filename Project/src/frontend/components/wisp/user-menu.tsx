@@ -49,7 +49,7 @@ export function UserMenu({ className }: UserMenuProps) {
           {/* Menu card - positioned with safe margins */}
           <View className="absolute inset-x-4 top-20 items-end">
             <Card className="w-full max-w-sm border-border/90 bg-card shadow-2xl">
-              <CardHeader className="gap-2.5 pb-3">
+              <CardHeader className="gap-3 pb-1">
                 <View className="flex-row items-center gap-3">
                   <Avatar label="wy" size={48} />
                   <View className="flex-1">
@@ -65,7 +65,7 @@ export function UserMenu({ className }: UserMenuProps) {
                   </Badge>
                 </View>
               </CardHeader>
-              <CardContent className="gap-1.5 py-2">
+              <CardContent className="gap-1.5 pt-0 pb-2">
                 {MENU_ITEMS.map((item) => (
                   <Pressable
                     key={item.id}

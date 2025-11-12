@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
 import { Text } from '@/components/ui/text';
 import { Stack } from 'expo-router';
-import { Animated, Pressable, View, Modal, ScrollView, Dimensions } from 'react-native';
+import { Animated, Pressable, View, Modal, ScrollView, Dimensions, Platform, Keyboard, KeyboardEvent, TouchableWithoutFeedback, Easing } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GestureDetector, Gesture } from 'react-native-gesture-handler';
 import * as React from 'react';
@@ -21,6 +21,7 @@ import {
 } from 'lucide-react-native';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
+const KEYBOARD_INPUT_SPACING = 6;
 
 const EXAMPLE_PROMPTS = [
   { title: 'Schedule Reminder', description: 'Set up a reminder for tomorrow\'s sync with the team' },
@@ -99,7 +100,56 @@ export default function DashboardScreen() {
   const [currentWisp] = React.useState('Q4 planning deck prep');
   const slideAnim = React.useRef(new Animated.Value(-SCREEN_WIDTH * 0.8)).current;
   const backdropOpacity = React.useRef(new Animated.Value(0)).current;
+  const cardsTranslateY = React.useRef(new Animated.Value(0)).current;
+  const inputTranslateY = React.useRef(new Animated.Value(0)).current;
   const insets = useSafeAreaInsets();
+  const isIOS = Platform.OS === 'ios';
+
+  const animateKeyboard = React.useCallback(
+    (offset: number, duration = 220) => {
+      Animated.parallel([
+        Animated.timing(cardsTranslateY, {
+          toValue: -offset,
+          duration,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.timing(inputTranslateY, {
+          toValue: -offset,
+          duration,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+      ]).start();
+    },
+    [cardsTranslateY, inputTranslateY]
+  );
+
+  // Keyboard listeners to drive card/input transitions
+  React.useEffect(() => {
+    const showEvent = isIOS ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = isIOS ? 'keyboardWillHide' : 'keyboardDidHide';
+
+    const handleShow = (event: KeyboardEvent) => {
+      const keyboardHeight = event?.endCoordinates?.height ?? 0;
+      const duration = event?.duration ? Math.max(event.duration * 0.9, 120) : isIOS ? 200 : 100;
+      const lift = Math.max(keyboardHeight - insets.bottom - KEYBOARD_INPUT_SPACING, 0);
+      animateKeyboard(lift, duration);
+    };
+
+    const handleHide = (event: KeyboardEvent) => {
+      const duration = event?.duration ? Math.max(event.duration * 0.9, 120) : isIOS ? 200 : 100;
+      animateKeyboard(0, duration);
+    };
+
+    const keyboardShow = Keyboard.addListener(showEvent, handleShow);
+    const keyboardHide = Keyboard.addListener(hideEvent, handleHide);
+
+    return () => {
+      keyboardShow.remove();
+      keyboardHide.remove();
+    };
+  }, [animateKeyboard, insets.bottom, isIOS]);
 
   // Pan gesture for swipe to open/close
   const panGesture = Gesture.Pan()
@@ -159,19 +209,37 @@ export default function DashboardScreen() {
     }
   }, [drawerOpen]);
 
-  // Simple swipe gesture to open drawer
-  const swipeGesture = Gesture.Pan()
-    .onEnd((event) => {
-      // Swipe right (positive translationX) to open drawer
-      if (!drawerOpen && event.translationX > 100) {
-        setDrawerOpen(true);
-      }
-    });
+  const edgeSwipeGesture = React.useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetX(10)
+        .onEnd((event) => {
+          if (!drawerOpen && event.translationX > 80 && Math.abs(event.translationY) < 100) {
+            setDrawerOpen(true);
+          }
+        }),
+    [drawerOpen]
+  );
 
   return (
-    <GestureDetector gesture={swipeGesture}>
-      <View className="flex-1" style={{ backgroundColor: '#FFFFFF' }}>
-        <Stack.Screen options={{ headerShown: false }} />
+    <View className="flex-1" style={{ backgroundColor: '#FFFFFF' }}>
+      <Stack.Screen options={{ headerShown: false }} />
+
+      {/* Edge swipe zone for opening drawer */}
+      <GestureDetector gesture={edgeSwipeGesture}>
+        <View
+          pointerEvents={drawerOpen ? 'none' : 'auto'}
+          style={{
+            position: 'absolute',
+            left: 0,
+            top: insets.top + 56,
+            bottom: 0,
+            width: 28,
+            zIndex: 20,
+            opacity: 0,
+          }}
+        />
+      </GestureDetector>
 
         {/* Top Navigation Bar */}
       <SafeAreaView edges={['top']} style={{ backgroundColor: '#FFFFFF' }}>
@@ -197,70 +265,74 @@ export default function DashboardScreen() {
       </SafeAreaView>
 
       {/* Main Content */}
-      <View className="flex-1">
-        {/* Siri Orb - Centered */}
-        <View className="flex-1 items-center justify-center">
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setIsRecording((prev) => !prev)}
-            className="mb-6 items-center justify-center">
-            <SiriOrb
-              size={180}
-              isRecording={isRecording}
-              colors={{
-                primary: '#4B4ACF',   // Darker indigo
-                secondary: '#6366F1', // Medium indigo
-                tertiary: '#818CF8',  // Light indigo
-              }}
-            />
-          </Pressable>
+      <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
+        <View className="flex-1">
+          {/* Siri Orb - remains centered */}
+          <View className="flex-1 items-center justify-center px-4" style={{ paddingTop: 40, paddingBottom: 20 }}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setIsRecording((prev) => !prev)}
+              className="mb-6 items-center justify-center">
+              <SiriOrb
+                size={180}
+                isRecording={isRecording}
+              />
+            </Pressable>
 
-          <Text
-            className="text-sm"
-            style={{ fontFamily: 'Manrope_500Medium', color: '#737373' }}>
-            {isRecording ? 'Listening...' : 'Tap to capture a wisp'}
-          </Text>
+            <Text
+              className="text-sm"
+              style={{ fontFamily: 'Manrope_500Medium', color: '#737373' }}>
+              {isRecording ? 'Listening...' : 'Tap to capture a wisp'}
+            </Text>
+          </View>
+
+          {/* Prompt Cards - slide above orb when keyboard opens */}
+          <Animated.View
+            className="pb-3"
+            style={{ transform: [{ translateY: cardsTranslateY }] }}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ paddingHorizontal: 16, gap: 12 }}
+              style={{ maxHeight: 110 }}>
+              {EXAMPLE_PROMPTS.map((prompt, index) => (
+                <Pressable
+                  key={index}
+                  className="rounded-2xl border px-4 py-3 active:bg-secondary"
+                  style={{ width: SCREEN_WIDTH * 0.7, backgroundColor: '#FAFAFA', borderColor: '#E5E5E5' }}>
+                  <Text
+                    className="text-xs font-semibold mb-1"
+                    style={{ fontFamily: 'Manrope_600SemiBold', color: '#4B4ACF' }}>
+                    {prompt.title}
+                  </Text>
+                  <Text
+                    className="text-sm leading-relaxed"
+                    numberOfLines={2}
+                    style={{ fontFamily: 'Manrope_400Regular', color: '#000000' }}>
+                    {prompt.description}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </Animated.View>
         </View>
+      </TouchableWithoutFeedback>
 
-        {/* Prompt Cards - Close to Bottom */}
-        <View className="pb-3">
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ paddingHorizontal: 16, gap: 12 }}
-            style={{ maxHeight: 110 }}>
-            {EXAMPLE_PROMPTS.map((prompt, index) => (
-              <Pressable
-                key={index}
-                className="rounded-2xl border px-4 py-3 active:bg-secondary"
-                style={{ width: SCREEN_WIDTH * 0.7, backgroundColor: '#FAFAFA', borderColor: '#E5E5E5' }}>
-                <Text
-                  className="text-xs font-semibold mb-1"
-                  style={{ fontFamily: 'Manrope_600SemiBold', color: '#4B4ACF' }}>
-                  {prompt.title}
-                </Text>
-                <Text
-                  className="text-sm leading-relaxed"
-                  numberOfLines={2}
-                  style={{ fontFamily: 'Manrope_400Regular', color: '#000000' }}>
-                  {prompt.description}
-                </Text>
-              </Pressable>
-            ))}
-          </ScrollView>
-        </View>
-      </View>
-
-      {/* Bottom Chat Input - Compact */}
-      <SafeAreaView edges={['bottom']} style={{ backgroundColor: '#FFFFFF' }}>
-        <View className="border-t border-border px-4 py-2.5" style={{ backgroundColor: '#FFFFFF' }}>
+      {/* Bottom Chat Input - translates with keyboard */}
+      <Animated.View
+        style={{
+          backgroundColor: '#FFFFFF',
+          paddingBottom: insets.bottom + 6,
+          transform: [{ translateY: inputTranslateY }],
+        }}>
+        <View className="border-t border-border px-4 py-1.5" style={{ backgroundColor: '#FFFFFF' }}>
           <View className="flex-row items-center gap-2 rounded-xl border border-border px-3 py-1.5" style={{ backgroundColor: '#FAFAFA', borderColor: '#E5E5E5' }}>
             <Input
               value={chatInput}
               onChangeText={setChatInput}
               placeholder="Message Wisp..."
               className="flex-1 bg-transparent px-0 py-1 text-sm"
-              style={{ fontFamily: 'Manrope_400Regular', height: 32, borderWidth: 0, borderRadius: 0 }}
+              style={{ fontFamily: 'Manrope_400Regular', height: 32, borderWidth: 0, borderRadius: 0, textAlignVertical: 'center', paddingTop: 0, paddingBottom: 0 }}
             />
             <Button
               size="icon"
@@ -274,7 +346,7 @@ export default function DashboardScreen() {
             </Button>
           </View>
         </View>
-      </SafeAreaView>
+      </Animated.View>
 
       {/* Slide-in Drawer from LEFT */}
       {modalVisible && (
@@ -419,7 +491,6 @@ export default function DashboardScreen() {
           </View>
         </Modal>
       )}
-      </View>
-    </GestureDetector>
+    </View>
   );
 }
