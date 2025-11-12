@@ -27,9 +27,9 @@ export function SiriOrb({
   size = 160,
   isRecording = false,
   colors = {
-    primary: '#4B4ACF',   // Indigo
-    secondary: '#7C3AED', // Purple
-    tertiary: '#A78BFA',  // Light Purple
+    primary: '#5c64f6',   // Purple
+    secondary: '#726ef4', // Light Purple
+    tertiary: '#6e79f4',  // Medium Purple
   }
 }: SiriOrbProps) {
   const centerX = size / 2;
@@ -43,55 +43,52 @@ export function SiriOrb({
   const blob2Scale = useSharedValue(1);
   const blob3Scale = useSharedValue(1);
 
-  // Start rotation once on mount
+  // Start all repeating animations on mount
   React.useEffect(() => {
+    // Continuous rotation
     rotation.value = withRepeat(
       withTiming(360, { duration: 20000, easing: Easing.linear }),
       -1,
-      false
+      true
+    );
+
+    // Continuous breathing for blobs
+    blob1Scale.value = withRepeat(
+      withSequence(
+        withTiming(1.05, { duration: 2200, easing: Easing.inOut(Easing.ease) }),
+        withTiming(1, { duration: 2200, easing: Easing.inOut(Easing.ease) })
+      ),
+      -1,
+      true
+    );
+
+    blob2Scale.value = withRepeat(
+      withSequence(
+        withTiming(1.08, { duration: 2800, easing: Easing.inOut(Easing.ease) }),
+        withTiming(1, { duration: 2800, easing: Easing.inOut(Easing.ease) })
+      ),
+      -1,
+      true
+    );
+
+    blob3Scale.value = withRepeat(
+      withSequence(
+        withTiming(1.03, { duration: 2500, easing: Easing.inOut(Easing.ease) }),
+        withTiming(1, { duration: 2500, easing: Easing.inOut(Easing.ease) })
+      ),
+      -1,
+      true
     );
   }, []);
 
-  // Handle recording state changes
+  // Handle container scale based on recording state
   React.useEffect(() => {
     if (isRecording) {
-      // When listening: expand the entire container to 1.25x
-      containerScale.value = withTiming(1.25, { duration: 300, easing: Easing.out(Easing.ease) });
-
-      // Keep blobs at normal scale relative to container
-      blob1Scale.value = withTiming(1.05, { duration: 300 });
-      blob2Scale.value = withTiming(1.03, { duration: 300 });
-      blob3Scale.value = withTiming(1.04, { duration: 300 });
+      // When listening: expand the entire container
+      containerScale.value = withTiming(1.2, { duration: 400, easing: Easing.out(Easing.ease) });
     } else {
-      // When idle: return to normal size and start gentle breathing
-      containerScale.value = withTiming(1, { duration: 300, easing: Easing.inOut(Easing.ease) });
-
-      blob1Scale.value = withRepeat(
-        withSequence(
-          withTiming(1.05, { duration: 2000, easing: Easing.inOut(Easing.ease) }),
-          withTiming(1, { duration: 2000, easing: Easing.inOut(Easing.ease) })
-        ),
-        -1,
-        false
-      );
-
-      blob2Scale.value = withRepeat(
-        withSequence(
-          withTiming(1.03, { duration: 2500, easing: Easing.inOut(Easing.ease) }),
-          withTiming(1, { duration: 2500, easing: Easing.inOut(Easing.ease) })
-        ),
-        -1,
-        false
-      );
-
-      blob3Scale.value = withRepeat(
-        withSequence(
-          withTiming(1.04, { duration: 3000, easing: Easing.inOut(Easing.ease) }),
-          withTiming(1, { duration: 3000, easing: Easing.inOut(Easing.ease) })
-        ),
-        -1,
-        false
-      );
+      // When idle: return to normal size
+      containerScale.value = withTiming(1, { duration: 400, easing: Easing.inOut(Easing.ease) });
     }
   }, [isRecording]);
 
@@ -179,5 +176,6 @@ export function SiriOrb({
         />
       </Svg>
     </View>
+    </Animated.View>
   );
 }
