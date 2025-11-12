@@ -5,23 +5,31 @@ import { Icon } from '@/components/ui/icon';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
 import { Text } from '@/components/ui/text';
-import { Stack } from 'expo-router';
-import { Animated, Pressable, View, Modal, ScrollView, Dimensions, Platform, Keyboard, KeyboardEvent, TouchableWithoutFeedback, Easing } from 'react-native';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { Stack, useRouter } from 'expo-router';
+import { Animated, Pressable, View, Modal, ScrollView, Dimensions, Platform, Keyboard, KeyboardEvent, TouchableWithoutFeedback, Easing, TextInput } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GestureDetector, Gesture } from 'react-native-gesture-handler';
+import ReanimatedAnimated, { FadeIn, FadeOut, SlideInUp, SlideOutUp } from 'react-native-reanimated';
 import * as React from 'react';
 import {
   ArrowUpRightIcon,
   MenuIcon,
-  MicIcon,
   PlusIcon,
   SettingsIcon,
-  SparklesIcon,
   XIcon,
+  MoreVerticalIcon,
 } from 'lucide-react-native';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const KEYBOARD_INPUT_SPACING = 6;
+const KEYBOARD_INPUT_SPACING = 0;
 
 const EXAMPLE_PROMPTS = [
   { title: 'Schedule Reminder', description: 'Set up a reminder for tomorrow\'s sync with the team' },
@@ -36,6 +44,8 @@ const RECENT_WISPS = [
     id: '1',
     title: 'Q4 planning deck prep',
     preview: 'Gather metrics from last quarter and draft slides',
+    description: 'Need to compile all the Q4 metrics including revenue growth, user acquisition, and product launches. Create a comprehensive deck for the board meeting next week. Include competitor analysis and market trends.\n\nKey sections:\n- Executive summary\n- Financial performance\n- Product roadmap\n- Team updates',
+    transcript: 'You: Can you help me prepare the Q4 planning deck?\n\nWisp: Of course! I can help you gather the key metrics and structure your presentation. Let me start by pulling together your Q4 data...',
     timestamp: '2m ago',
     priority: 'high',
     status: 'in-progress',
@@ -44,6 +54,8 @@ const RECENT_WISPS = [
     id: '2',
     title: 'Standup follow-ups with Jay',
     preview: 'Check in about MCP rollout timeline',
+    description: 'Schedule a follow-up meeting with Jay to discuss the MCP rollout timeline and address any blockers.',
+    transcript: 'You: Remind me to follow up with Jay about MCP.\n\nWisp: Got it! I\'ll help you track this follow-up...',
     timestamp: '25m ago',
     priority: 'medium',
     status: 'pending',
@@ -52,6 +64,8 @@ const RECENT_WISPS = [
     id: '3',
     title: 'Customer feedback summary',
     preview: 'Compile notes from support tickets and user interviews',
+    description: 'Summarize all customer feedback from the past month, including support tickets and user interview notes.',
+    transcript: 'You: I need to compile customer feedback.\n\nWisp: I can help organize that for you...',
     timestamp: '1h ago',
     priority: 'high',
     status: 'done',
@@ -60,6 +74,8 @@ const RECENT_WISPS = [
     id: '4',
     title: 'Review hiring pipeline',
     preview: 'Check candidate status for engineering roles',
+    description: 'Review current candidates in the hiring pipeline for senior engineering positions.',
+    transcript: 'You: What\'s the status of our engineering hires?\n\nWisp: Let me pull up the hiring pipeline...',
     timestamp: '3h ago',
     priority: 'low',
     status: 'pending',
@@ -68,6 +84,8 @@ const RECENT_WISPS = [
     id: '5',
     title: 'Schedule team offsite',
     preview: 'Find dates and venues for Q1 team gathering',
+    description: 'Research and book venue for Q1 2024 team offsite. Consider locations within 2 hours of SF.',
+    transcript: 'You: Help me plan the team offsite.\n\nWisp: I\'d be happy to help with that...',
     timestamp: '5h ago',
     priority: 'medium',
     status: 'in-progress',
@@ -93,15 +111,20 @@ const getStatusColor = (status: string) => {
 };
 
 export default function DashboardScreen() {
+  const router = useRouter();
   const [isRecording, setIsRecording] = React.useState(false);
   const [chatInput, setChatInput] = React.useState('');
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   const [modalVisible, setModalVisible] = React.useState(false);
-  const [currentWisp] = React.useState('Q4 planning deck prep');
+  const [selectedWisp, setSelectedWisp] = React.useState<typeof RECENT_WISPS[0] | null>(null);
+  const [wispTitle, setWispTitle] = React.useState('');
+  const [wispDescription, setWispDescription] = React.useState('');
+  const [transcriptModalVisible, setTranscriptModalVisible] = React.useState(false);
   const slideAnim = React.useRef(new Animated.Value(-SCREEN_WIDTH * 0.8)).current;
   const backdropOpacity = React.useRef(new Animated.Value(0)).current;
   const cardsTranslateY = React.useRef(new Animated.Value(0)).current;
   const inputTranslateY = React.useRef(new Animated.Value(0)).current;
+  const longPressTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const insets = useSafeAreaInsets();
   const isIOS = Platform.OS === 'ios';
 
@@ -256,7 +279,7 @@ export default function DashboardScreen() {
             className="flex-1 text-center text-base"
             numberOfLines={1}
             style={{ fontFamily: 'Manrope_600SemiBold', marginHorizontal: 12, color: '#000000' }}>
-            {currentWisp}
+            {selectedWisp ? wispTitle : 'Wisp'}
           </Text>
 
           {/* User Menu - Just Avatar */}
@@ -267,54 +290,176 @@ export default function DashboardScreen() {
       {/* Main Content */}
       <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
         <View className="flex-1">
-          {/* Siri Orb - remains centered */}
-          <View className="flex-1 items-center justify-center px-4" style={{ paddingTop: 40, paddingBottom: 20 }}>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setIsRecording((prev) => !prev)}
-              className="mb-6 items-center justify-center">
-              <SiriOrb
-                size={180}
-                isRecording={isRecording}
-              />
-            </Pressable>
-
-            <Text
-              className="text-sm"
-              style={{ fontFamily: 'Manrope_500Medium', color: '#737373' }}>
-              {isRecording ? 'Listening...' : 'Tap to capture a wisp'}
-            </Text>
-          </View>
-
-          {/* Prompt Cards - slide above orb when keyboard opens */}
-          <Animated.View
-            className="pb-3"
-            style={{ transform: [{ translateY: cardsTranslateY }] }}>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ paddingHorizontal: 16, gap: 12 }}
-              style={{ maxHeight: 110 }}>
-              {EXAMPLE_PROMPTS.map((prompt, index) => (
+          {!selectedWisp ? (
+            <>
+              {/* Siri Orb - remains centered */}
+              <View className="flex-1 items-center justify-center px-4" style={{ paddingTop: 40, paddingBottom: 20 }}>
                 <Pressable
-                  key={index}
-                  className="rounded-2xl border px-4 py-3 active:bg-secondary"
-                  style={{ width: SCREEN_WIDTH * 0.7, backgroundColor: '#FAFAFA', borderColor: '#E5E5E5' }}>
-                  <Text
-                    className="text-xs font-semibold mb-1"
-                    style={{ fontFamily: 'Manrope_600SemiBold', color: '#4B4ACF' }}>
-                    {prompt.title}
-                  </Text>
-                  <Text
-                    className="text-sm leading-relaxed"
-                    numberOfLines={2}
-                    style={{ fontFamily: 'Manrope_400Regular', color: '#000000' }}>
-                    {prompt.description}
-                  </Text>
+                  accessibilityRole="button"
+                  onPress={() => setIsRecording((prev) => !prev)}
+                  onPressIn={() => {
+                    longPressTimer.current = setTimeout(() => {
+                      setTranscriptModalVisible(true);
+                    }, 500);
+                  }}
+                  onPressOut={() => {
+                    if (longPressTimer.current) {
+                      clearTimeout(longPressTimer.current);
+                      longPressTimer.current = null;
+                    }
+                  }}
+                  className="items-center justify-center"
+                  style={{ marginBottom: 32 }}>
+                  <SiriOrb
+                    size={180}
+                    isRecording={isRecording}
+                  />
                 </Pressable>
-              ))}
-            </ScrollView>
-          </Animated.View>
+
+                <Text
+                  className="text-sm"
+                  style={{ fontFamily: 'Manrope_500Medium', color: '#737373' }}>
+                  {isRecording ? 'Listening...' : 'Tap to capture a wisp'}
+                </Text>
+              </View>
+
+              {/* Prompt Cards - slide above orb when keyboard opens */}
+              <Animated.View
+                className="pb-3"
+                style={{ transform: [{ translateY: cardsTranslateY }] }}>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ paddingHorizontal: 16, gap: 12 }}
+                  style={{ maxHeight: 110 }}>
+                  {EXAMPLE_PROMPTS.map((prompt, index) => (
+                    <Pressable
+                      key={index}
+                      className="rounded-2xl border px-4 py-3 active:bg-secondary"
+                      style={{ width: SCREEN_WIDTH * 0.7, backgroundColor: '#FAFAFA', borderColor: '#E5E5E5' }}>
+                      <Text
+                        className="text-xs font-semibold mb-1"
+                        style={{ fontFamily: 'Manrope_600SemiBold', color: '#4B4ACF' }}>
+                        {prompt.title}
+                      </Text>
+                      <Text
+                        className="text-sm leading-relaxed"
+                        numberOfLines={2}
+                        style={{ fontFamily: 'Manrope_400Regular', color: '#000000' }}>
+                        {prompt.description}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              </Animated.View>
+            </>
+          ) : (
+            /* Wisp Detail View */
+            <View className="flex-1">
+              {/* Top Left - Orb */}
+              <View style={{ position: 'absolute', top: 20, left: 16, zIndex: 20 }}>
+                <Pressable
+                  onPress={() => setIsRecording((prev) => !prev)}
+                  onPressIn={() => {
+                    longPressTimer.current = setTimeout(() => {
+                      setTranscriptModalVisible(true);
+                    }, 500);
+                  }}
+                  onPressOut={() => {
+                    if (longPressTimer.current) {
+                      clearTimeout(longPressTimer.current);
+                      longPressTimer.current = null;
+                    }
+                  }}
+                  className="items-center justify-center">
+                  <SiriOrb
+                    size={50}
+                    isRecording={isRecording}
+                  />
+                </Pressable>
+              </View>
+
+              {/* Top Right - Integrations 3-dot menu */}
+              <View style={{ position: 'absolute', top: 26, right: 16, zIndex: 20 }}>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Pressable className="rounded-lg p-2 active:bg-secondary">
+                      <MoreVerticalIcon size={20} color="#000000" />
+                    </Pressable>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent insets={{ top: insets.top, bottom: insets.bottom, left: 4, right: 4 }} className="w-56">
+                    <DropdownMenuLabel>
+                      <Text>Send to...</Text>
+                    </DropdownMenuLabel>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem>
+                      <Text>Notion</Text>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem>
+                      <Text>Google Docs</Text>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem>
+                      <Text>Slack</Text>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </View>
+
+              <ScrollView className="flex-1 px-6 py-4" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: 80 }}>
+                  {/* Content area */}
+                  <View className="flex-1">
+                    {/* Editable Title */}
+                    <TextInput
+                      value={wispTitle}
+                      onChangeText={setWispTitle}
+                      placeholder="Wisp title..."
+                      className="text-2xl font-bold mb-3"
+                      style={{
+                        fontFamily: 'Manrope_700Bold',
+                        color: '#000000',
+                        padding: 0,
+                        minHeight: 40,
+                      }}
+                      placeholderTextColor="#A0A0A0"
+                      multiline
+                    />
+
+                    {/* Priority and Status Pills */}
+                    {selectedWisp && (
+                      <View className="flex-row gap-2 mb-4">
+                        <View style={{ backgroundColor: getPriorityColor(selectedWisp.priority).bg }} className="rounded-full px-3 py-1">
+                          <Text className="text-xs font-semibold" style={{ color: getPriorityColor(selectedWisp.priority).text, fontFamily: 'Manrope_600SemiBold' }}>
+                            Priority: {selectedWisp.priority.charAt(0).toUpperCase() + selectedWisp.priority.slice(1)}
+                          </Text>
+                        </View>
+                        <View style={{ backgroundColor: getStatusColor(selectedWisp.status).bg }} className="rounded-full px-3 py-1">
+                          <Text className="text-xs font-semibold" style={{ color: getStatusColor(selectedWisp.status).text, fontFamily: 'Manrope_600SemiBold' }}>
+                            Status: {selectedWisp.status.split('-').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ')}
+                          </Text>
+                        </View>
+                      </View>
+                    )}
+
+                    {/* Editable Description */}
+                    <TextInput
+                      value={wispDescription}
+                      onChangeText={setWispDescription}
+                      placeholder="Start typing your wisp details..."
+                      className="text-base"
+                      style={{
+                        fontFamily: 'Manrope_400Regular',
+                        color: '#000000',
+                        padding: 0,
+                        minHeight: 200,
+                        textAlignVertical: 'top',
+                      }}
+                      placeholderTextColor="#A0A0A0"
+                      multiline
+                    />
+                  </View>
+              </ScrollView>
+            </View>
+          )}
         </View>
       </TouchableWithoutFeedback>
 
@@ -322,10 +467,10 @@ export default function DashboardScreen() {
       <Animated.View
         style={{
           backgroundColor: '#FFFFFF',
-          paddingBottom: insets.bottom + 6,
+          paddingBottom: insets.bottom,
           transform: [{ translateY: inputTranslateY }],
         }}>
-        <View className="border-t border-border px-4 py-1.5" style={{ backgroundColor: '#FFFFFF' }}>
+        <View className="border-t border-border px-4 py-3" style={{ backgroundColor: '#FFFFFF' }}>
           <View className="flex-row items-center gap-2 rounded-xl border border-border px-3 py-1.5" style={{ backgroundColor: '#FAFAFA', borderColor: '#E5E5E5' }}>
             <Input
               value={chatInput}
@@ -402,9 +547,12 @@ export default function DashboardScreen() {
                 </View>
 
                 {/* New Wisp Button */}
-                <View className="border-b border-border px-4 py-3">
+                <View className="px-4 py-3">
                   <Button
                     onPress={() => {
+                      setSelectedWisp(null);
+                      setWispTitle('');
+                      setWispDescription('');
                       setDrawerOpen(false);
                     }}
                     className="flex-row items-center justify-center gap-2 rounded-xl bg-primary">
@@ -418,7 +566,7 @@ export default function DashboardScreen() {
                 </View>
 
                 {/* Recent Wisps List */}
-                <ScrollView className="flex-1 px-2 py-1">
+                <ScrollView className="flex-1 px-2 py-1 border-t border-border">
                   {RECENT_WISPS.map((wisp) => {
                     const priorityColor = getPriorityColor(wisp.priority);
                     const statusColor = getStatusColor(wisp.status);
@@ -427,6 +575,9 @@ export default function DashboardScreen() {
                       <Pressable
                         key={wisp.id}
                         onPress={() => {
+                          setSelectedWisp(wisp);
+                          setWispTitle(wisp.title);
+                          setWispDescription(wisp.description);
                           setDrawerOpen(false);
                         }}
                         className="rounded-lg px-3 py-2 active:bg-secondary">
@@ -440,13 +591,13 @@ export default function DashboardScreen() {
                           {/* Priority and Status Pills */}
                           <View className="flex-row gap-2 mt-1.5">
                             <View style={{ backgroundColor: priorityColor.bg }} className="rounded-full px-2 py-0.5">
-                              <Text className="text-[10px] font-semibold uppercase" style={{ color: priorityColor.text }}>
-                                {wisp.priority}
+                              <Text className="text-[10px] font-semibold" style={{ color: priorityColor.text }}>
+                                Priority: {wisp.priority.charAt(0).toUpperCase() + wisp.priority.slice(1)}
                               </Text>
                             </View>
                             <View style={{ backgroundColor: statusColor.bg }} className="rounded-full px-2 py-0.5">
                               <Text className="text-[10px] font-semibold" style={{ color: statusColor.text }}>
-                                {wisp.status}
+                                Status: {wisp.status.split('-').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ')}
                               </Text>
                             </View>
                           </View>
@@ -471,10 +622,13 @@ export default function DashboardScreen() {
                 </ScrollView>
 
                 {/* Settings Footer */}
-                <View className="border-t border-border px-2 py-2">
+                <View
+                  className="border-t border-border px-2 pt-2"
+                  style={{ paddingBottom: Math.max(insets.bottom, 12) }}>
                   <Pressable
                     onPress={() => {
                       setDrawerOpen(false);
+                      router.push('/settings');
                     }}
                     className="flex-row items-center gap-3 rounded-lg px-3 py-3 active:bg-secondary">
                     <SettingsIcon size={18} color="#737373" />
@@ -488,6 +642,74 @@ export default function DashboardScreen() {
               </View>
               </Animated.View>
             </GestureDetector>
+          </View>
+        </Modal>
+      )}
+
+      {/* Transcript Modal */}
+      {transcriptModalVisible && (
+        <Modal
+          animationType="none"
+          transparent
+          visible={transcriptModalVisible}
+          onRequestClose={() => setTranscriptModalVisible(false)}>
+          <View className="flex-1">
+            {/* Backdrop fades in/out */}
+            <ReanimatedAnimated.View
+              entering={FadeIn.duration(200)}
+              exiting={FadeOut.duration(150)}
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: 0,
+                backgroundColor: 'rgba(0, 0, 0, 0.4)',
+              }}>
+              <Pressable
+                style={{ flex: 1 }}
+                onPress={() => setTranscriptModalVisible(false)}
+              />
+            </ReanimatedAnimated.View>
+            {/* Card slides up */}
+            <ReanimatedAnimated.View
+              entering={SlideInUp.duration(300)}
+              exiting={SlideOutUp.duration(200)}
+              style={{
+                position: 'absolute',
+                left: 16,
+                right: 16,
+                top: 80,
+                bottom: 80,
+              }}
+            >
+              <View className="flex-1 bg-card rounded-3xl border border-border shadow-2xl overflow-hidden">
+                {/* Header */}
+                <View className="flex-row items-center justify-between border-b border-border px-6 py-4">
+                  <Text className="text-lg font-semibold" style={{ fontFamily: 'Manrope_600SemiBold' }}>
+                    Conversation Transcript
+                  </Text>
+                  <Pressable onPress={() => setTranscriptModalVisible(false)} className="rounded-lg p-1.5 active:bg-secondary">
+                    <XIcon size={22} color="#000000" />
+                  </Pressable>
+                </View>
+
+                {/* Transcript Content */}
+                <ScrollView className="flex-1 px-6 py-4">
+                  {selectedWisp ? (
+                    <Text className="text-base leading-relaxed" style={{ fontFamily: 'Manrope_400Regular', color: '#000000' }}>
+                      {selectedWisp.transcript}
+                    </Text>
+                  ) : (
+                    <View className="flex-1 items-center justify-center">
+                      <Text className="text-base text-center" style={{ fontFamily: 'Manrope_400Regular', color: '#737373' }}>
+                        No transcript available. Start a conversation to see the transcript here.
+                      </Text>
+                    </View>
+                  )}
+                </ScrollView>
+              </View>
+            </ReanimatedAnimated.View>
           </View>
         </Modal>
       )}

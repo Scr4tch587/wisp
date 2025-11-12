@@ -15,15 +15,22 @@ export default function SignUpScreen() {
 
       {/* Mesh gradient background */}
       <MeshGradientView
-        columns={2}
-        rows={2}
+        columns={3}
+        rows={3}
+        smoothsColors
+        resolution={{ x: 3, y: 3 }}
         points={[
-          [0, 0],   // Top-left
-          [1, 0],   // Top-right
-          [0, 1],   // Bottom-left
-          [1, 1],   // Bottom-right
+          [0, 0],     // Top-left
+          [0.5, 0],   // Top-center
+          [1, 0],     // Top-right
+          [0, 0.5],   // Middle-left
+          [0.5, 0.5], // Center
+          [1, 0.5],   // Middle-right
+          [0, 1],     // Bottom-left
+          [0.5, 1],   // Bottom-center
+          [1, 1],     // Bottom-right
         ]}
-        colors={['#E0E7FF', '#EDE9FE', '#FCE7F3', '#FEF9C3']}
+        colors={['#E2EEFF', '#D6E4FF', '#E0DFFF', '#ECE6FF', '#E4DEFF', '#F6E8F9', '#D8EAFF', '#E2F0FF', '#F6E9F6']}
         style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
       />
 
@@ -33,7 +40,7 @@ export default function SignUpScreen() {
             {/* Logo/Brand */}
             <View className="mb-10 items-center">
               <Image
-                source={require('@/assets/images/temp_logo.png')}
+                source={require('@/assets/images/wisp_logo.png')}
                 style={{ width: 80, height: 80, marginBottom: 10 }}
                 resizeMode="contain"
               />

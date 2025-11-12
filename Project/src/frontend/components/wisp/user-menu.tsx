@@ -1,15 +1,15 @@
 import { Avatar } from '@/components/ui/avatar';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card';
 import { Icon } from '@/components/ui/icon';
-import { Separator } from '@/components/ui/separator';
 import { Text } from '@/components/ui/text';
 import { cn } from '@/lib/utils';
 import { Portal } from '@rn-primitives/portal';
-import { ChevronDownIcon, LogOutIcon, SettingsIcon, UserRoundIcon, type LucideIcon } from 'lucide-react-native';
+import { LogOutIcon, SettingsIcon, UserRoundIcon, type LucideIcon } from 'lucide-react-native';
 import * as React from 'react';
 import { Pressable, View } from 'react-native';
+import Animated, { FadeIn, FadeOut, FadeInDown, FadeOutUp } from 'react-native-reanimated';
+import { useRouter } from 'expo-router';
 
 type MenuItem = {
   id: string;
@@ -19,9 +19,9 @@ type MenuItem = {
 };
 
 const MENU_ITEMS: MenuItem[] = [
-  { id: 'profile', icon: UserRoundIcon, label: 'Profile', hint: 'Edit voice + avatar' },
-  { id: 'settings', icon: SettingsIcon, label: 'Preferences', hint: 'Integrations, MCP' },
-  { id: 'logout', icon: LogOutIcon, label: 'Sign out', hint: 'Safely disconnect' },
+  { id: 'profile', icon: UserRoundIcon, label: 'Profile', hint: 'Edit avatar + bio' },
+  { id: 'settings', icon: SettingsIcon, label: 'Settings', hint: 'Integrations, Language' },
+  { id: 'logout', icon: LogOutIcon, label: 'Log out', hint: 'Safely disconnect' },
 ];
 
 type UserMenuProps = {
@@ -30,6 +30,7 @@ type UserMenuProps = {
 
 export function UserMenu({ className }: UserMenuProps) {
   const [open, setOpen] = React.useState(false);
+  const router = useRouter();
 
   return (
     <>
@@ -41,28 +42,30 @@ export function UserMenu({ className }: UserMenuProps) {
 
       {open ? (
         <Portal name="user-menu">
-          {/* Dark backdrop overlay */}
-          <Pressable
-            className="absolute inset-0 bg-black/40"
-            onPress={() => setOpen(false)}
-          />
-          {/* Menu card - positioned with safe margins */}
-          <View className="absolute inset-x-4 top-20 items-end">
-            <Card className="w-full max-w-sm border-border/90 bg-card shadow-2xl">
-              <CardHeader className="gap-3 pb-1">
-                <View className="flex-row items-center gap-3">
-                  <Avatar label="wy" size={48} />
-                  <View className="flex-1">
-                    <Text className="text-base font-semibold text-foreground">William Yang</Text>
-                    <Text className="text-xs text-muted-foreground">william@wisp.ai</Text>
-                  </View>
+          {/* Dark backdrop overlay - fades in/out */}
+          <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(140)} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}>
+            <Pressable
+              className="absolute inset-0 bg-black/40"
+              onPress={() => setOpen(false)}
+            />
+          </Animated.View>
+          {/* Menu card - slides down */}
+          <Animated.View
+            entering={FadeInDown.duration(220)}
+            exiting={FadeOutUp.duration(180)}
+            style={{ position: 'absolute', left: 16, right: 16, top: 80 }}>
+            <View className="items-end">
+              <Card className="w-full max-w-sm border-border/90 bg-card shadow-2xl">
+              <CardHeader className="gap-3 pb-1 items-center">
+                <Avatar label="wy" size={48} />
+                <View className="items-center">
+                  <Text className="text-base font-semibold text-foreground">William Yang</Text>
+                  <Text className="text-xs text-muted-foreground">william@wisp.ai</Text>
                 </View>
-                <View className="self-start">
-                  <Badge variant="outline" className="border-primary/30 bg-primary/5 px-3 py-1">
-                    <Text className="text-[10px] font-semibold uppercase tracking-wide text-primary">
-                      Pro
-                    </Text>
-                  </Badge>
+                <View className="rounded-full px-3 py-1" style={{ backgroundColor: '#F3E8FF' }}>
+                  <Text className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: '#9333EA' }}>
+                    Pro
+                  </Text>
                 </View>
               </CardHeader>
               <CardContent className="gap-1.5 pt-0 pb-2">
@@ -71,11 +74,17 @@ export function UserMenu({ className }: UserMenuProps) {
                     key={item.id}
                     onPress={() => {
                       setOpen(false);
-                      // TODO: Handle menu item action
+                      if (item.id === 'profile') {
+                        router.push('/profile');
+                      } else if (item.id === 'settings') {
+                        router.push('/settings');
+                      } else if (item.id === 'logout') {
+                        // TODO: Handle logout
+                      }
                     }}
                     className="flex-row items-center gap-3 rounded-2xl px-2 py-2.5 active:bg-secondary">
-                    <View className="rounded-2xl bg-secondary p-2">
-                      <Icon as={item.icon} className="text-primary" size={18} />
+                    <View className="rounded-full p-2" style={{ backgroundColor: '#F5F5F5' }}>
+                      <Icon as={item.icon} className="text-foreground" size={18} />
                     </View>
                     <View className="flex-1">
                       <Text className="text-sm font-semibold text-foreground">{item.label}</Text>
@@ -86,17 +95,23 @@ export function UserMenu({ className }: UserMenuProps) {
                   </Pressable>
                 ))}
               </CardContent>
-              <Separator />
-              <CardFooter className="flex-row items-center gap-3 pt-3 pb-4">
-                <Button variant="outline" className="flex-1 rounded-2xl h-10 items-center justify-center">
-                  <Text className="text-sm font-semibold text-foreground">Invite teammate</Text>
-                </Button>
-                <Button className="rounded-2xl bg-primary h-10 px-5 items-center justify-center">
-                  Upgrade
+              <CardFooter className="pt-2">
+                <Button
+                  className="h-11 flex-1 rounded-xl"
+                  onPress={() => {
+                    setOpen(false);
+                    router.push('/upgrade');
+                  }}>
+                  <Text
+                    className="text-sm font-semibold"
+                    style={{ fontFamily: 'Manrope_600SemiBold', color: '#FFFFFF' }}>
+                    Upgrade
+                  </Text>
                 </Button>
               </CardFooter>
             </Card>
-          </View>
+            </View>
+          </Animated.View>
         </Portal>
       ) : null}
     </>
