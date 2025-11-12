@@ -129,10 +129,8 @@ export default function SettingsScreen() {
                     borderTopWidth: itemIndex === 0 ? 0 : 1,
                     borderTopColor: '#F5F5F5',
                   }}>
-                  <View className="flex-row items-center gap-3 px-4 py-3.5">
-                    <View className="rounded-full p-2" style={{ backgroundColor: '#F5F5F5' }}>
-                      <Icon as={item.icon} className="text-foreground" size={18} />
-                    </View>
+                    <View className="flex-row items-center gap-3 px-4 py-3.5">
+                    <Icon as={item.icon} className="text-foreground" size={18} />
                     <View className="flex-1">
                       <Text
                         className="text-sm font-semibold"
