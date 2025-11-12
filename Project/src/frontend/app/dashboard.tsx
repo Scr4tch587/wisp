@@ -1,6 +1,7 @@
 import { UserMenu } from '@/components/wisp/user-menu';
 import { SiriOrb } from '@/components/wisp/siri-orb';
 import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
 import { Icon } from '@/components/ui/icon';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
@@ -14,7 +15,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Stack, useRouter } from 'expo-router';
-import { Animated, Pressable, View, Modal, ScrollView, Dimensions, Platform, Keyboard, KeyboardEvent, TouchableWithoutFeedback, Easing, TextInput } from 'react-native';
+import { Animated, Pressable, View, Modal, ScrollView, Dimensions, Platform, Keyboard, KeyboardEvent, TouchableWithoutFeedback, Easing, TextInput, KeyboardAvoidingView } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GestureDetector, Gesture } from 'react-native-gesture-handler';
 import ReanimatedAnimated, { FadeIn, FadeOut, SlideInUp, SlideOutUp } from 'react-native-reanimated';
@@ -120,6 +121,7 @@ export default function DashboardScreen() {
   const [wispTitle, setWispTitle] = React.useState('');
   const [wispDescription, setWispDescription] = React.useState('');
   const [transcriptModalVisible, setTranscriptModalVisible] = React.useState(false);
+  const [detailScrollY, setDetailScrollY] = React.useState(0);
   const slideAnim = React.useRef(new Animated.Value(-SCREEN_WIDTH * 0.8)).current;
   const backdropOpacity = React.useRef(new Animated.Value(0)).current;
   const cardsTranslateY = React.useRef(new Animated.Value(0)).current;
@@ -127,6 +129,7 @@ export default function DashboardScreen() {
   const longPressTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const insets = useSafeAreaInsets();
   const isIOS = Platform.OS === 'ios';
+  const showFloatingChrome = detailScrollY > 12;
 
   const animateKeyboard = React.useCallback(
     (offset: number, duration = 220) => {
@@ -355,9 +358,29 @@ export default function DashboardScreen() {
             </>
           ) : (
             /* Wisp Detail View */
-            <View className="flex-1">
+            <KeyboardAvoidingView
+              style={{ flex: 1 }}
+              behavior={isIOS ? 'padding' : undefined}
+              keyboardVerticalOffset={insets.top + 140}>
+              <View className="flex-1">
               {/* Top Left - Orb */}
-              <View style={{ position: 'absolute', top: 20, left: 16, zIndex: 20 }}>
+              <View
+                style={{
+                  position: 'absolute',
+                  top: 16,
+                  left: 12,
+                  zIndex: 20,
+                  width: 64,
+                  height: 64,
+                }}>
+                {showFloatingChrome ? (
+                  <ReanimatedAnimated.View
+                    entering={FadeIn}
+                    exiting={FadeOut}
+                    style={{ position: 'absolute', top: 0, left: 0 }}>
+                    <Card className="rounded-full" style={{ width: 64, height: 64 }} />
+                  </ReanimatedAnimated.View>
+                ) : null}
                 <Pressable
                   onPress={() => setIsRecording((prev) => !prev)}
                   onPressIn={() => {
@@ -371,7 +394,8 @@ export default function DashboardScreen() {
                       longPressTimer.current = null;
                     }
                   }}
-                  className="items-center justify-center">
+                  className="items-center justify-center"
+                  style={{ position: 'absolute', top: 7, left: 7 }}>
                   <SiriOrb
                     size={50}
                     isRecording={isRecording}
@@ -380,10 +404,36 @@ export default function DashboardScreen() {
               </View>
 
               {/* Top Right - Integrations 3-dot menu */}
-              <View style={{ position: 'absolute', top: 26, right: 16, zIndex: 20 }}>
+              <View
+                style={{
+                  position: 'absolute',
+                  top: 22,
+                  right: 12,
+                  zIndex: 20,
+                  width: 48,
+                  height: 48,
+                }}>
+                {showFloatingChrome ? (
+                  <ReanimatedAnimated.View
+                    entering={FadeIn}
+                    exiting={FadeOut}
+                    style={{ position: 'absolute', top: 0, right: 0 }}>
+                    <Card className="rounded-full" style={{ width: 48, height: 48 }} />
+                  </ReanimatedAnimated.View>
+                ) : null}
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Pressable className="rounded-lg p-2 active:bg-secondary">
+                    <Pressable
+                      className="rounded-full active:bg-secondary"
+                      style={{
+                        position: 'absolute',
+                        top: 0,
+                        right: 0,
+                        width: 48,
+                        height: 48,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}>
                       <MoreVerticalIcon size={20} color="#000000" />
                     </Pressable>
                   </DropdownMenuTrigger>
@@ -405,7 +455,16 @@ export default function DashboardScreen() {
                 </DropdownMenu>
               </View>
 
-              <ScrollView className="flex-1 px-6 py-4" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: 80 }}>
+              <ScrollView
+                className="flex-1 px-6 py-4"
+                contentContainerStyle={{ paddingTop: 90, paddingBottom: insets.bottom + 260 }}
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                keyboardDismissMode="on-drag"
+                onScroll={(event) => {
+                  setDetailScrollY(event.nativeEvent.contentOffset.y);
+                }}
+                scrollEventThrottle={16}>
                   {/* Content area */}
                   <View className="flex-1">
                     {/* Editable Title */}
@@ -422,6 +481,7 @@ export default function DashboardScreen() {
                       }}
                       placeholderTextColor="#A0A0A0"
                       multiline
+                      scrollEnabled={false}
                     />
 
                     {/* Priority and Status Pills */}
@@ -455,10 +515,12 @@ export default function DashboardScreen() {
                       }}
                       placeholderTextColor="#A0A0A0"
                       multiline
+                      scrollEnabled={false}
                     />
                   </View>
               </ScrollView>
-            </View>
+              </View>
+            </KeyboardAvoidingView>
           )}
         </View>
       </TouchableWithoutFeedback>
