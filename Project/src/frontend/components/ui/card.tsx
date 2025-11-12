@@ -3,10 +3,11 @@ import { cn } from '@/lib/utils';
 import * as React from 'react';
 import { View, type ViewProps } from 'react-native';
 
-const Card = React.forwardRef<View, ViewProps>(({ className, ...props }, ref) => (
+const Card = React.forwardRef<View, ViewProps>(({ className, style, ...props }, ref) => (
   <View
     ref={ref}
-    className={cn('rounded-3xl border border-border/70 bg-card/95 shadow-sm', className)}
+    className={cn('rounded-3xl border border-border', className)}
+    style={[{ backgroundColor: '#FEFEFE', borderColor: '#F5F5F5' }, style]}
     {...props}
   />
 ));

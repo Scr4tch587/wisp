@@ -5,13 +5,14 @@ import { Platform, TextInput, type TextInputProps } from 'react-native';
 const Input = React.forwardRef<TextInput, TextInputProps>(({ className, ...props }, ref) => (
   <TextInput
     ref={ref}
-    placeholderTextColor="rgba(148, 163, 184, 0.9)"
+    placeholderTextColor="#A3A3A3"
     className={cn(
-      'h-12 rounded-2xl border border-input/80 bg-background/95 px-4 text-base text-foreground',
+      'h-12 rounded-2xl border border-input bg-background px-4 text-base text-foreground',
       'focus:border-primary focus:ring-2 focus:ring-primary/20',
       Platform.select({ web: 'outline-none transition-all' }),
       className
     )}
+    style={{ color: '#000000' }}
     {...props}
   />
 ));

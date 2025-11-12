@@ -2,33 +2,33 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Wisp Core Design System - Calm Intelligence */
+/* Wisp Light Mode - Pure White & Clean */
 @layer base {
   :root {
-    --background: 210 40% 98%; /* #F8FAFC */
-    --foreground: 222 47% 11%; /* #1E293B */
-    --card: 0 0% 100%; /* white */
-    --card-foreground: 222 47% 11%;
+    --background: 0 0% 100%; /* pure white #FFFFFF */
+    --foreground: 0 0% 0%; /* pure black #000000 */
+    --card: 0 0% 98%; /* #FAFAFA - very subtle gray */
+    --card-foreground: 0 0% 0%;
     --popover: 0 0% 100%;
-    --popover-foreground: 222 47% 11%;
-    --primary: 239 84% 65%; /* #5B5DF0 - Indigo */
+    --popover-foreground: 0 0% 0%;
+    --primary: 239 84% 60%; /* #4B4ACF - darker indigo */
     --primary-foreground: 0 0% 100%;
-    --secondary: 210 40% 96%;
-    --secondary-foreground: 222 47% 11%;
-    --muted: 210 40% 96%;
-    --muted-foreground: 215 16% 47%; /* #64748B */
-    --accent: 28 100% 71%; /* #FFB86C - Peach */
-    --accent-foreground: 222 47% 11%;
+    --secondary: 0 0% 96%; /* #F5F5F5 - subtle hover */
+    --secondary-foreground: 0 0% 0%;
+    --muted: 0 0% 96%;
+    --muted-foreground: 0 0% 45%; /* #737373 - medium gray */
+    --accent: 0 0% 96%; /* subtle gray instead of orange */
+    --accent-foreground: 0 0% 0%;
     --destructive: 0 84% 60%;
-    --border: 214 32% 91%; /* #E2E8F0 */
-    --input: 214 32% 91%;
-    --ring: 239 84% 65%;
-    --radius: 1rem; /* 16px */
-    --chart-1: 239 84% 65%;
-    --chart-2: 28 100% 71%;
-    --chart-3: 215 16% 47%;
-    --chart-4: 210 40% 96%;
-    --chart-5: 222 47% 11%;
+    --border: 0 0% 90%; /* #E5E5E5 - neutral border */
+    --input: 0 0% 90%;
+    --ring: 239 84% 60%;
+    --radius: 0.75rem;
+    --chart-1: 239 84% 60%;
+    --chart-2: 0 0% 45%;
+    --chart-3: 0 0% 60%;
+    --chart-4: 0 0% 96%;
+    --chart-5: 0 0% 0%;
   }
 
   .dark:root {
