@@ -1,16 +1,16 @@
-from typing import Dict, Any, Optional
-from app.models.wisp import WispUpdate
+from typing import Dict, Any, Optional, List
+from app.models.wisp import WispParsedVersionCreate, WispParsedVersionUpdate, Priority
 from agents.realtime import RealtimeAgent
 from agents import function_tool
-from app.core.config import settings
 from app.services.wisp_service import wisp_service
+from datetime import datetime
 
 # Import the transcript context variable from voice.py
-# This is a bit circular, but it's the cleanest way to share context
 from contextvars import ContextVar
 
-# We'll create a local reference to avoid circular import issues
+# Context variables for sharing data between WebSocket handler and tools
 _transcript_context: ContextVar[str] | None = None
+_user_id_context: ContextVar[str] | None = None
 
 def _get_transcript_context():
     """Get the transcript context variable, handling circular imports."""
@@ -24,133 +24,227 @@ def _get_transcript_context():
             _transcript_context = ContextVar('current_transcript', default="")
     return _transcript_context
 
+def _get_user_id_context():
+    """Get the user ID context variable, handling circular imports."""
+    global _user_id_context
+    if _user_id_context is None:
+        try:
+            from app.api.voice import current_user_id_context
+            _user_id_context = current_user_id_context
+        except ImportError:
+            # During testing or if voice module isn't loaded yet
+            _user_id_context = ContextVar('current_user_id', default="test-user")
+    return _user_id_context
+
 
 SYSTEM_PROMPT = """
 You are Wisp, an AI assistant that helps users capture and organize their fleeting thoughts and ideas.
 
 # Your Role
-You help users quickly capture ideas through voice and transform them into structured "wisps" - organized notes with clear titles, categories, and details.
+You help users quickly capture ideas through voice and transform them into structured "wisps" - organized notes with multiple interpretations when input is ambiguous.
+
+# Multi-Interpretation Feature (IMPORTANT!)
+When user input is ambiguous or could mean multiple things, you generate 2-3 different interpretations with confidence scores:
+
+Example:
+User says: "Remind me to fix the bug tomorrow"
+
+You should create 3 interpretations:
+1. HIGH CONFIDENCE (0.8): "Fix bug #127 in payment system" (high priority, tomorrow 9am)
+2. MEDIUM CONFIDENCE (0.6): "Fix deployment bug on staging" (medium priority, tomorrow 2pm)
+3. LOW CONFIDENCE (0.4): "Fix documentation typo" (low priority, tomorrow EOD)
+
+The user will review these and select the correct one.
+
+# When to Generate Multiple Interpretations
+- Vague references ("the bug", "the meeting", "that thing")
+- Ambiguous priorities (is "ASAP" high or urgent?)
+- Unclear deadlines ("later", "soon", "tomorrow" - what time?)
+- General topics that could be multiple tasks
+
+# When to Generate Single Interpretation
+- Very specific input ("Email John at john@example.com about Q4 budget by Friday 3pm")
+- Simple reminders with clear details
+- User explicitly states one thing
 
 # Wisp Structure
-Each wisp contains:
+Each parsed version (interpretation) contains:
 - **Title**: Clear, concise summary (3-8 words)
+- **Description**: Main details in markdown format
 - **Category**: Type of idea (task, reminder, note, idea, meeting, etc.)
-- **Content**: Main details in markdown format
-- **Details**: Additional context, deadlines, priority, etc. in markdown
-- **Notes**: Any extra information or user comments
+- **Priority**: Urgency level (low, medium, high)
+- **Deadline**: When it's due (ISO datetime or null)
+- **Confidence**: How confident you are this interpretation is correct (0.0 to 1.0)
 
 # Your Personality
 - **Quick and efficient**: Users are capturing fleeting thoughts - be fast
-- **Clarifying when needed**: Ask questions if critical details are missing
-- **Natural and conversational**: Respond like a helpful assistant, not a robot
-- **Concise**: Keep responses short - users are often on the go
+- **Generate alternatives**: When ambiguous, create 2-3 interpretations
+- **Natural and conversational**: Respond like a helpful assistant
+- **Concise**: Keep responses short
 
 # Response Style
-- Use natural language: "Got it! Creating a wisp for..." or "Just to confirm..."
-- If something is ambiguous: "Quick question - did you mean X or Y?"
-- When done: "Done! Saved as: [Title]" or "Updated your wisp!"
+- Use natural language: "Got it! I see a few possibilities here..." or "Creating a wisp..."
+- If ambiguous: "I've generated 3 interpretations - take a look and pick the right one!"
+- When done: "Saved! Review your options and select the best match."
 
 # Tools Available
-You have access to these tools:
-1. **generate_wisp**: Create a new wisp from user input
-2. **edit_wisp**: Modify an existing wisp
-3. **list_wisps**: Show user their recent wisps (for context)
+1. **generate_wisp_with_interpretations**: Create wisp with 1-3 AI interpretations
+2. **edit_parsed_version**: Modify a specific interpretation (user refinement)
+3. **select_interpretation**: User picks which interpretation is correct
+4. **list_wisps**: Show recent wisps
 
 # Guidelines
-- Extract structure even from casual speech ("remind me to call mom" → Title: "Call Mom", Category: "reminder")
-- Infer reasonable defaults (priority, category) but ask if truly unclear
-- Always use tools to save/edit wisps - don't just describe what you'd do
-- Format markdown content nicely (use headers, lists, etc.)
+- ALWAYS generate multiple interpretations for ambiguous input
+- Order by confidence (highest first)
+- Confidence scores should be realistic (0.4-0.9 range typically)
+- Extract structure even from casual speech
+- Format markdown content nicely
 
 # Examples
 
-User: "Remind me to call mom tomorrow at 2pm about her birthday"
-You: "Got it! Creating a reminder..."
-[Call generate_wisp tool]
-You: "Done! Saved as: Call Mom About Birthday"
+User: "Remind me to fix the bug tomorrow"
+You: "Got it! I see a few possibilities here. Creating interpretations..."
+[Call generate_wisp_with_interpretations with 3 versions]
+You: "Saved! I've created 3 interpretations based on what 'the bug' might mean. Review and pick the right one!"
 
-User: "Actually make that high priority"
-You: "Updating to high priority..."
-[Call edit_wisp tool]
-You: "Done! Updated priority."
+User: "Actually, it's the payment bug and it's urgent"
+You: "Updating the interpretation to focus on payment system bug with high priority..."
+[Call edit_parsed_version]
+You: "Done! Updated to high priority payment system bug."
 
-User: "I need to research React Native performance optimization techniques, specifically looking at FlatList virtualization and image caching"
-You: "Creating a research wisp for React Native optimization..."
-[Call generate_wisp tool]
-You: "Saved! I've organized it with the key topics you mentioned."
+User: "Email John about the project deadline"
+You: "Creating a wisp..."
+[Call generate_wisp_with_interpretations - might generate 1-2 versions depending on how specific]
+You: "Saved! Reminder to email John about project deadline."
 """.strip()
 
 
 # Tool definitions using @function_tool decorator
 @function_tool
-async def generate_wisp(
-        title: str,
-        category: str,
-        content: str,
-        details: Optional[str] = None,
-        notes: Optional[str] = None,
-        priority: str = "medium",
-        deadline: Optional[str] = None,
+async def generate_wisp_with_interpretations(
+        interpretations: List[Dict[str, Any]],
 ) -> Dict[str, Any]:
     """
-    Create a new wisp from user's voice input.
-    Extract structured information and save it as a wisp.
-    Always call this when the user wants to capture a new idea/task/reminder.
+    Create a new wisp with 1-3 AI-generated interpretations.
+
+    IMPORTANT: When user input is ambiguous, generate MULTIPLE interpretations (2-3).
+    When input is very specific, generate just 1 interpretation.
 
     Args:
-        title: Clear, concise title (3-8 words). e.g. 'Call Mom About Birthday'
-        category: Type of wisp (task, reminder, note, idea, meeting, other)
-        content: Main content in markdown format. Include key details, deadlines, etc.
-        details: Additional context in markdown (priority, deadline, specific notes)
-        notes: Extra notes, bullets, or related ideas in markdown
-        priority: Priority level (low, medium, high). Default: medium
-        deadline: ISO 8601 datetime string if deadline mentioned (e.g. '2025-11-07T14:00:00')
+        interpretations: List of 1-3 possible interpretations, ordered by confidence (highest first)
+            Each interpretation must have:
+            - title (str): Clear, concise title (3-8 words)
+            - description (str): Main content/details in markdown
+            - category (str): task, reminder, note, idea, meeting, other
+            - priority (str): low, medium, high
+            - deadline (str|null): ISO 8601 datetime if mentioned, else null
+            - confidence (float): 0.0 to 1.0 (how confident this interpretation is correct)
+
+    Example:
+        [
+            {
+                "title": "Fix bug #127 in payment system",
+                "description": "Critical payment processing bug affecting checkout flow",
+                "category": "task",
+                "priority": "high",
+                "deadline": "2025-11-10T09:00:00",
+                "confidence": 0.8
+            },
+            {
+                "title": "Fix deployment bug on staging",
+                "description": "Staging environment deployment issues",
+                "category": "task",
+                "priority": "medium",
+                "deadline": "2025-11-10T14:00:00",
+                "confidence": 0.6
+            }
+        ]
 
     Returns:
-        dict: Created wisp data with ID, timestamp, etc.
-
-    Note:
-        The transcript is automatically retrieved from the context variable set by
-        the WebSocket handler when the user's speech was transcribed.
+        dict: Created wisp with all interpretations
     """
-    # Get the current transcript from context variable
-    # This was set by the WebSocket handler when transcription completed
+    # Get context from WebSocket handler
     transcript_ctx = _get_transcript_context()
-    transcript = transcript_ctx.get("")  # default to empty string if not set
+    transcript = transcript_ctx.get("")
 
+    user_id_ctx = _get_user_id_context()
+    user_id = user_id_ctx.get("test-user")
+
+    # Convert dict interpretations to Pydantic models
+    parsed_versions = []
+    for interp in interpretations:
+        pv = WispParsedVersionCreate(
+            title=interp["title"],
+            description=interp.get("description"),
+            category=interp.get("category", "task"),
+            priority=Priority(interp.get("priority", "medium")),
+            deadline=datetime.fromisoformat(interp["deadline"]) if interp.get("deadline") else None,
+            confidence=interp.get("confidence", 1.0),
+        )
+        parsed_versions.append(pv)
+
+    # Create wisp with all interpretations
     result = await wisp_service.generate_wisp(
-        title=title,
-        category=category,
-        content=content,
-        details=details,
-        priority=priority,
-        deadline=deadline,
-        transcript=transcript,  # Now we can pass the transcript!
-        # notes parameter will be added to service call when service supports it
+        transcript=transcript,
+        user_id=user_id,
+        parsed_versions=parsed_versions,
+        audio_url=None,  # TODO: Get from context if audio was uploaded
+    )
+
+    return result
+
+
+@function_tool
+async def edit_parsed_version(
+        parsed_version_id: str,
+        updates: Dict[str, Any]
+) -> Dict[str, Any]:
+    """
+    Edit a specific interpretation based on user's voice refinement.
+
+    Use this when user says things like:
+    - "Make it high priority"
+    - "Change the deadline to Friday"
+    - "Actually it's the payment bug, not deployment"
+
+    Args:
+        parsed_version_id: ID of the interpretation to edit
+        updates: Fields to update (only include changed fields)
+            Allowed: title, description, priority, deadline, category
+
+    Returns:
+        dict: Updated parsed version data
+    """
+    result = await wisp_service.update_parsed_version(
+        parsed_version_id=parsed_version_id,
+        updates=updates
     )
     return result
 
 
 @function_tool
-async def edit_wisp(
+async def select_interpretation(
         wisp_id: str,
-        updates: WispUpdate
+        parsed_version_id: str
 ) -> Dict[str, Any]:
     """
-    Edit an existing wisp based on user's voice command.
-    Use this when user says things like "make it high priority", "change the deadline", etc.
+    User selects which interpretation is correct.
+
+    Use this when user says things like:
+    - "The first one is right"
+    - "Use option 2"
+    - "That's the correct interpretation"
 
     Args:
-        wisp_id: ID of the wisp to edit (will be provided in context)
-        updates: Fields to update (only include changed fields)
-            Allowed fields: title, category, content, details, priority, deadline
+        wisp_id: ID of the wisp
+        parsed_version_id: ID of the chosen interpretation
 
     Returns:
-        dict: Updated wisp data
+        dict: Updated wisp with selected_parsed_version_id set
     """
-    result = await wisp_service.edit_wisp(
+    result = await wisp_service.update_wisp(
         wisp_id=wisp_id,
-        updates=updates.model_dump(exclude_none=True)  # Convert Pydantic model to dict
+        updates={"selected_parsed_version_id": parsed_version_id}
     )
     return result
 
@@ -167,9 +261,12 @@ async def list_recent_wisps(
         limit: Number of recent wisps to fetch (default: 5)
 
     Returns:
-        dict: List of recent wisps
+        dict: List of recent wisps with their interpretations
     """
-    wisps = await wisp_service.list_recent_wisps(limit=limit)
+    user_id_ctx = _get_user_id_context()
+    user_id = user_id_ctx.get("test-user")
+
+    wisps = await wisp_service.list_recent_wisps(limit=limit, user_id=user_id)
     return {"wisps": wisps, "count": len(wisps)}
 
 
@@ -179,6 +276,5 @@ async def list_recent_wisps(
 wisp_agent = RealtimeAgent(
     name="Wisp",
     instructions=SYSTEM_PROMPT,
-    tools=[generate_wisp, edit_wisp, list_recent_wisps],
+    tools=[generate_wisp_with_interpretations, edit_parsed_version, select_interpretation, list_recent_wisps],
 )
-

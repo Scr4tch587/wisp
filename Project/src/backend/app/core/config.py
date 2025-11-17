@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     # Database
     SUPABASE_URL: str = ""
     SUPABASE_KEY: str = ""
+    SUPABASE_JWT_SECRET: str = ""  # For validating auth tokens
 
     # AI Services - OpenAI
     OPENAI_API_KEY: str = ""
