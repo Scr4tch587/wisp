@@ -2,6 +2,11 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.api import voice, wisps, notion
 from app.core.config import settings
+import os
+
+# Set OpenAI API key as environment variable for openai-agents SDK
+if settings.OPENAI_API_KEY:
+    os.environ["OPENAI_API_KEY"] = settings.OPENAI_API_KEY
 
 app = FastAPI(
     title="Wisp Backend API",

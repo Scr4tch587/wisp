@@ -4,6 +4,7 @@ from agents.realtime import RealtimeAgent
 from agents import function_tool
 from app.services.wisp_service import wisp_service
 from datetime import datetime
+from pydantic import BaseModel, Field
 
 # Import the transcript context variable from voice.py
 from contextvars import ContextVar
@@ -119,10 +120,30 @@ You: "Saved! Reminder to email John about project deadline."
 """.strip()
 
 
+# Pydantic models for function tool parameters (strict schema required by OpenAI Agents SDK)
+class InterpretationInput(BaseModel):
+    """A single interpretation of the user's input."""
+    title: str = Field(description="Clear, concise title (3-8 words)")
+    description: Optional[str] = Field(default=None, description="Main content/details in markdown")
+    category: str = Field(default="task", description="Type: task, reminder, note, idea, meeting, other")
+    priority: str = Field(default="medium", description="Urgency: low, medium, high")
+    deadline: Optional[str] = Field(default=None, description="ISO 8601 datetime if mentioned, else null")
+    confidence: float = Field(default=1.0, description="Confidence score 0.0 to 1.0")
+
+
+class UpdatesInput(BaseModel):
+    """Fields to update in a parsed version (only include fields that are changing)."""
+    title: Optional[str] = Field(default=None, description="Updated title")
+    description: Optional[str] = Field(default=None, description="Updated description")
+    category: Optional[str] = Field(default=None, description="Updated category")
+    priority: Optional[str] = Field(default=None, description="Updated priority: low, medium, high")
+    deadline: Optional[str] = Field(default=None, description="Updated deadline (ISO 8601)")
+
+
 # Tool definitions using @function_tool decorator
 @function_tool
 async def generate_wisp_with_interpretations(
-        interpretations: List[Dict[str, Any]],
+        interpretations: List[InterpretationInput],
 ) -> Dict[str, Any]:
     """
     Create a new wisp with 1-3 AI-generated interpretations.
@@ -170,16 +191,16 @@ async def generate_wisp_with_interpretations(
     user_id_ctx = _get_user_id_context()
     user_id = user_id_ctx.get("test-user")
 
-    # Convert dict interpretations to Pydantic models
+    # Convert InterpretationInput models to WispParsedVersionCreate
     parsed_versions = []
     for interp in interpretations:
         pv = WispParsedVersionCreate(
-            title=interp["title"],
-            description=interp.get("description"),
-            category=interp.get("category", "task"),
-            priority=Priority(interp.get("priority", "medium")),
-            deadline=datetime.fromisoformat(interp["deadline"]) if interp.get("deadline") else None,
-            confidence=interp.get("confidence", 1.0),
+            title=interp.title,
+            description=interp.description,
+            category=interp.category,
+            priority=Priority(interp.priority),
+            deadline=datetime.fromisoformat(interp.deadline) if interp.deadline else None,
+            confidence=interp.confidence,
         )
         parsed_versions.append(pv)
 
@@ -197,7 +218,7 @@ async def generate_wisp_with_interpretations(
 @function_tool
 async def edit_parsed_version(
         parsed_version_id: str,
-        updates: Dict[str, Any]
+        updates: UpdatesInput
 ) -> Dict[str, Any]:
     """
     Edit a specific interpretation based on user's voice refinement.
@@ -215,9 +236,12 @@ async def edit_parsed_version(
     Returns:
         dict: Updated parsed version data
     """
+    # Convert UpdatesInput to dict, excluding None values
+    updates_dict = updates.model_dump(exclude_none=True)
+    
     result = await wisp_service.update_parsed_version(
         parsed_version_id=parsed_version_id,
-        updates=updates
+        updates=updates_dict
     )
     return result
 

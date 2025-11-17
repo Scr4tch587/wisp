@@ -76,10 +76,11 @@ async def websocket_voice(websocket: WebSocket):
     try:
         # Create RealtimeRunner with wisp_agent
         # Using mini model for cost efficiency (85% cheaper than gpt-4o-realtime)
-        runner = RealtimeRunner(wisp_agent, model="gpt-4o-mini-realtime-preview")
+        runner = RealtimeRunner(wisp_agent)
 
         # Configure model settings
         model_config: RealtimeModelConfig = {
+            "model": "gpt-4o-mini-realtime-preview",
             "initial_model_settings": {
                 # Enable automatic voice activity detection
                 "turn_detection": {
@@ -92,8 +93,8 @@ async def websocket_voice(websocket: WebSocket):
                 "output_audio_format": "pcm16",
                 # Voice for agent responses
                 "voice": "alloy",
-                # Both audio and text
-                "modalities": ["audio", "text"],
+                # Audio only (Realtime API supports either ['audio'] or ['text'], not both)
+                "modalities": ["audio"],
             },
         }
 
