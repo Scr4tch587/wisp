@@ -3,16 +3,36 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Avatar } from '@/components/ui/avatar';
 import { Separator } from '@/components/ui/separator';
+import { useAuth } from '@/lib/auth-context';
 import { Stack, useRouter } from 'expo-router';
 import * as React from 'react';
-import { View, ScrollView, Pressable } from 'react-native';
+import { View, ScrollView, Pressable, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowLeftIcon, CameraIcon } from 'lucide-react-native';
 
 export default function ProfileScreen() {
   const router = useRouter();
-  const [name, setName] = React.useState('William Yang');
-  const [email, setEmail] = React.useState('william@wisp.ai');
+  const { user } = useAuth();
+
+  // Get user display info
+  const userEmail = user?.email ?? '';
+  const userName = user?.user_metadata?.full_name ?? user?.user_metadata?.name ?? userEmail.split('@')[0] ?? 'User';
+  const userAvatar = user?.user_metadata?.avatar_url ?? user?.user_metadata?.picture;
+  const initials = userName
+    .split(' ')
+    .map((n: string) => n[0])
+    .join('')
+    .toUpperCase()
+    .slice(0, 2) || 'U';
+
+  const [name, setName] = React.useState(userName);
+  const [email, setEmail] = React.useState(userEmail);
+
+  // Update state when user data changes
+  React.useEffect(() => {
+    setName(userName);
+    setEmail(userEmail);
+  }, [userName, userEmail]);
 
   return (
     <View className="flex-1" style={{ backgroundColor: '#FFFFFF' }}>
@@ -42,7 +62,14 @@ export default function ProfileScreen() {
         {/* Avatar Section */}
         <View className="items-center py-6">
           <View className="relative">
-            <Avatar label="WY" size={96} />
+            {userAvatar ? (
+              <Image
+                source={{ uri: userAvatar }}
+                style={{ width: 96, height: 96, borderRadius: 48 }}
+              />
+            ) : (
+              <Avatar label={initials} size={96} />
+            )}
             <Pressable
               className="absolute bottom-0 right-0 rounded-full p-2"
               style={{ backgroundColor: '#4B4ACF' }}>

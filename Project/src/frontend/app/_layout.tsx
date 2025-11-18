@@ -1,6 +1,7 @@
 import '@/global.css';
 
 import { NAV_THEME } from '@/lib/theme';
+import { AuthProvider } from '@/lib/auth-context';
 import { ThemeProvider } from '@react-navigation/native';
 import { PortalHost } from '@rn-primitives/portal';
 import { Stack } from 'expo-router';
@@ -44,11 +45,13 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        <ThemeProvider value={NAV_THEME.light}>
-          <StatusBar style="dark" backgroundColor="#FFFFFF" />
-          <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#FFFFFF' }, gestureEnabled: false }} />
-          <PortalHost />
-        </ThemeProvider>
+        <AuthProvider>
+          <ThemeProvider value={NAV_THEME.light}>
+            <StatusBar style="dark" backgroundColor="#FFFFFF" />
+            <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#FFFFFF' }, gestureEnabled: false }} />
+            <PortalHost />
+          </ThemeProvider>
+        </AuthProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

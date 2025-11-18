@@ -4,10 +4,11 @@ import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { cn } from '@/lib/utils';
+import { useAuth } from '@/lib/auth-context';
 import { Portal } from '@rn-primitives/portal';
 import { LogOutIcon, SettingsIcon, UserRoundIcon, type LucideIcon } from 'lucide-react-native';
 import * as React from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, View, Image } from 'react-native';
 import Animated, { FadeIn, FadeOut, FadeInDown, FadeOutUp } from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
 
@@ -31,13 +32,32 @@ type UserMenuProps = {
 export function UserMenu({ className }: UserMenuProps) {
   const [open, setOpen] = React.useState(false);
   const router = useRouter();
+  const { user, signOut } = useAuth();
+
+  // Get user display info
+  const userEmail = user?.email ?? '';
+  const userName = user?.user_metadata?.full_name ?? user?.user_metadata?.name ?? userEmail.split('@')[0] ?? 'User';
+  const userAvatar = user?.user_metadata?.avatar_url ?? user?.user_metadata?.picture;
+  const initials = userName
+    .split(' ')
+    .map((n: string) => n[0])
+    .join('')
+    .toUpperCase()
+    .slice(0, 2) || 'U';
 
   return (
     <>
       <Pressable
         className={cn('rounded-full', className)}
         onPress={() => setOpen((prev) => !prev)}>
-        <Avatar label="WY" size={36} />
+        {userAvatar ? (
+          <Image
+            source={{ uri: userAvatar }}
+            style={{ width: 36, height: 36, borderRadius: 18 }}
+          />
+        ) : (
+          <Avatar label={initials} size={36} />
+        )}
       </Pressable>
 
       {open ? (
@@ -57,10 +77,17 @@ export function UserMenu({ className }: UserMenuProps) {
             <View className="items-end">
               <Card className="w-full max-w-sm border-border/90 bg-card shadow-2xl">
               <CardHeader className="gap-3 pb-1 items-center">
-                <Avatar label="wy" size={48} />
+                {userAvatar ? (
+                  <Image
+                    source={{ uri: userAvatar }}
+                    style={{ width: 48, height: 48, borderRadius: 24 }}
+                  />
+                ) : (
+                  <Avatar label={initials} size={48} />
+                )}
                 <View className="items-center">
-                  <Text className="text-base font-semibold text-foreground">William Yang</Text>
-                  <Text className="text-xs text-muted-foreground">william@wisp.ai</Text>
+                  <Text className="text-base font-semibold text-foreground">{userName}</Text>
+                  <Text className="text-xs text-muted-foreground">{userEmail}</Text>
                 </View>
                 <View className="rounded-full px-3 py-1" style={{ backgroundColor: '#F3E8FF' }}>
                   <Text className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: '#9333EA' }}>
@@ -72,14 +99,14 @@ export function UserMenu({ className }: UserMenuProps) {
                 {MENU_ITEMS.map((item) => (
                   <Pressable
                     key={item.id}
-                    onPress={() => {
+                    onPress={async () => {
                       setOpen(false);
                       if (item.id === 'profile') {
                         router.push('/profile');
                       } else if (item.id === 'settings') {
                         router.push('/settings');
                       } else if (item.id === 'logout') {
-                        // TODO: Handle logout
+                        await signOut();
                       }
                     }}
                     className="flex-row items-center gap-3 rounded-2xl px-2 py-2.5 active:bg-secondary">

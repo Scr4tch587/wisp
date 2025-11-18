@@ -5,8 +5,13 @@ import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 import { Text } from '@/components/ui/text';
 import { cn } from '@/lib/utils';
+import { supabase } from '@/lib/supabase';
 import * as React from 'react';
-import { Pressable, View, Image } from 'react-native';
+import { Pressable, View, Image, Alert } from 'react-native';
+import * as WebBrowser from 'expo-web-browser';
+import { makeRedirectUri } from 'expo-auth-session';
+
+WebBrowser.maybeCompleteAuthSession();
 
 type SignInFormProps = {
   onSubmit?: () => void;
@@ -17,6 +22,69 @@ type SignInFormProps = {
 export function SignInForm({ onSubmit, onContinueWithGoogle, className }: SignInFormProps) {
   const [email, setEmail] = React.useState('');
   const [password, setPassword] = React.useState('');
+  const [loading, setLoading] = React.useState(false);
+
+  const handleEmailSignIn = async () => {
+    if (!email || !password) {
+      Alert.alert('Error', 'Please enter email and password');
+      return;
+    }
+
+    setLoading(true);
+    const { error } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+    });
+
+    setLoading(false);
+
+    if (error) {
+      Alert.alert('Error', error.message);
+    } else {
+      onSubmit?.();
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    setLoading(true);
+
+    const redirectUri = 'wisp://auth/callback';
+
+    const { data, error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: redirectUri,
+        skipBrowserRedirect: true,
+      },
+    });
+
+    if (error) {
+      setLoading(false);
+      Alert.alert('Error', error.message);
+      return;
+    }
+
+    if (data?.url) {
+      const result = await WebBrowser.openAuthSessionAsync(data.url, redirectUri);
+
+      if (result.type === 'success' && result.url) {
+        const url = new URL(result.url);
+        const params = new URLSearchParams(url.hash.substring(1));
+        const accessToken = params.get('access_token');
+        const refreshToken = params.get('refresh_token');
+
+        if (accessToken && refreshToken) {
+          await supabase.auth.setSession({
+            access_token: accessToken,
+            refresh_token: refreshToken,
+          });
+          onContinueWithGoogle?.();
+        }
+      }
+    }
+
+    setLoading(false);
+  };
 
   return (
     <Card className={cn('w-full border-border bg-card', className)}>
@@ -27,13 +95,16 @@ export function SignInForm({ onSubmit, onContinueWithGoogle, className }: SignIn
         <Button
           variant="outline"
           className="flex-row items-center justify-center gap-2 rounded-xl border border-border"
-          onPress={onContinueWithGoogle}>
+          onPress={handleGoogleSignIn}
+          disabled={loading}>
           <Image
             source={require('@/assets/images/google_icon.png')}
             style={{ width: 20, height: 20 }}
             resizeMode="contain"
           />
-          <Text className="text-sm font-medium text-foreground">Continue with Google</Text>
+          <Text className="text-sm font-medium text-foreground">
+            {loading ? 'Signing in...' : 'Continue with Google'}
+          </Text>
         </Button>
 
         <View className="flex-row items-center gap-3">
@@ -70,8 +141,10 @@ export function SignInForm({ onSubmit, onContinueWithGoogle, className }: SignIn
         </View>
       </CardContent>
       <CardFooter className="flex flex-col gap-3">
-        <Button className="w-full rounded-xl bg-primary" onPress={onSubmit}>
-          <Text className="text-sm font-semibold" style={{ color: '#FFFFFF' }}>Continue</Text>
+        <Button className="w-full rounded-xl bg-primary" onPress={handleEmailSignIn} disabled={loading}>
+          <Text className="text-sm font-semibold" style={{ color: '#FFFFFF' }}>
+            {loading ? 'Signing in...' : 'Continue'}
+          </Text>
         </Button>
       </CardFooter>
     </Card>
