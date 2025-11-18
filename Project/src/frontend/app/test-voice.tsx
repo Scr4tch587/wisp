@@ -6,19 +6,28 @@
  */
 
 import { View, Text, Pressable, ScrollView, Platform } from 'react-native';
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useVoiceCapture, type AudioChunk } from '../hooks/useVoiceCapture';
 import { WebSocketClient } from '../lib/websocket';
 import { calculateExpectedChunks } from '../lib/audioUtils';
 
-// Initialize WebSocket client
-const wsClient = new WebSocketClient({
-  enableLogging: true,
-});
-
 export default function VoiceCaptureTestScreen() {
   const [chunks, setChunks] = useState<AudioChunk[]>([]);
   const [wsConnected, setWsConnected] = useState(false);
+  
+  // Initialize WebSocket client inside component with useRef
+  const wsClient = useRef(new WebSocketClient({
+    enableLogging: true,
+  })).current;
+  
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => {
+      if (wsClient.isConnected()) {
+        wsClient.close();
+      }
+    };
+  }, []);
   const [transcript, setTranscript] = useState('');
   const [logs, setLogs] = useState<string[]>([]);
 
@@ -57,6 +66,12 @@ export default function VoiceCaptureTestScreen() {
       wsClient.onConnected((sessionId) => {
         addLog(`✓ WebSocket connected: ${sessionId}`);
         setWsConnected(true);
+        
+        // Send a test message to verify bidirectional communication
+        setTimeout(() => {
+          addLog('→ Sending test ping message...');
+          wsClient.sendJSON({ type: 'ping', test: true });
+        }, 1000);
       });
 
       wsClient.onDisconnected(() => {
@@ -73,9 +88,8 @@ export default function VoiceCaptureTestScreen() {
         addLog(`❌ WS Error: ${error.message || JSON.stringify(error)}`);
       });
 
-      // Use local IP instead of localhost for mobile devices
-      // Replace with your computer's IP address (run: ifconfig | grep "inet " | grep -v 127.0.0.1)
-      await wsClient.connect('ws://10.39.83.180:8000/api/v1/ws/voice');
+      // Using ngrok tunnel for eduroam network (device isolation)
+      await wsClient.connect('wss://rodrigo-clerklike-shudderingly.ngrok-free.dev/api/v1/ws/voice');
     } catch (error) {
       addLog(`❌ Connection failed: ${error}`);
     }

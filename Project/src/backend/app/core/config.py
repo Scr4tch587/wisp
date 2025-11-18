@@ -14,7 +14,8 @@ class Settings(BaseSettings):
 
     # Database
     SUPABASE_URL: str = ""
-    SUPABASE_KEY: str = ""
+    SUPABASE_KEY: str = ""  # Anon key for client-side
+    SUPABASE_SERVICE_ROLE_KEY: str = ""  # Service role key (bypasses RLS)
     SUPABASE_JWT_SECRET: str = ""  # For validating auth tokens
 
     # AI Services - OpenAI

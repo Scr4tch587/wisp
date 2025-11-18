@@ -26,7 +26,10 @@ class WispService:
         # FIXME: Add proper test mocking instead of this workaround
         # TODO: Set up CI environment variables or use dependency injection for tests
         if settings.SUPABASE_URL and settings.SUPABASE_URL != "":
-            self.supabase: Client = create_client(settings.SUPABASE_URL, settings.SUPABASE_KEY)
+            # Use service role key if available (bypasses RLS for backend operations)
+            # Otherwise fall back to anon key (requires RLS policies)
+            key = settings.SUPABASE_SERVICE_ROLE_KEY if settings.SUPABASE_SERVICE_ROLE_KEY else settings.SUPABASE_KEY
+            self.supabase: Client = create_client(settings.SUPABASE_URL, key)
         else:
             # In test/CI environment without proper config, create a placeholder
             self.supabase = None  # type: ignore
@@ -50,6 +53,9 @@ class WispService:
             # Set the user's access token to respect RLS policies
             client.postgrest.auth(access_token)
             return client
+        
+        # When no access_token is provided, use the default service role client
+        # which bypasses RLS (for testing/development without authentication)
         return self.supabase
 
 

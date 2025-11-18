@@ -5,7 +5,7 @@
  * Supports reading WAV files and extracting raw PCM data.
  */
 
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 
 /**
  * Read WAV file and extract PCM16LE audio data

@@ -69,14 +69,26 @@ async def websocket_voice(websocket: WebSocket):
     }
     """
     await websocket.accept()
+    print("🔵 WebSocket connection accepted")
     logger.info("WebSocket connection accepted")
+
+    # Set user_id context for tool execution
+    # TODO: Get actual user_id from authentication
+    import uuid
+    test_user_id = "00000000-0000-0000-0000-000000000001"  # Valid UUID for testing
+    current_user_id_context.set(test_user_id)
+    print(f"🔵 Set user_id context: {test_user_id}")
 
     session: RealtimeSession | None = None
 
     try:
+        print("🔵 Entering try block...")
         # Create RealtimeRunner with wisp_agent
         # Using mini model for cost efficiency (85% cheaper than gpt-4o-realtime)
+        print(f"🔵 wisp_agent value: {wisp_agent}")
+        print("🔵 Creating RealtimeRunner with wisp_agent...")
         runner = RealtimeRunner(wisp_agent)
+        print("✅ RealtimeRunner created")
 
         # Configure model settings
         model_config: RealtimeModelConfig = {
@@ -95,18 +107,31 @@ async def websocket_voice(websocket: WebSocket):
                 "voice": "alloy",
                 # Audio only (Realtime API supports either ['audio'] or ['text'], not both)
                 "modalities": ["audio"],
+                # Enable input audio transcription
+                "input_audio_transcription": {
+                    "model": "whisper-1"
+                },
             },
         }
 
         # Start the Realtime session
+        print("🔵 Starting RealtimeRunner session with OpenAI...")
+        print(f"🔵 Model config: {model_config}")
         async with await runner.run(model_config=model_config) as session:
-            logger.info("Realtime session started")
+            print("✅ Realtime session started successfully!")
 
             # Send success message to mobile
+            # Generate a simple session ID
+            import uuid
+            session_id = str(uuid.uuid4())
+            print(f"📤 Sending connected message to mobile with session_id: {session_id}")
             await websocket.send_json({
                 "type": "connected",
+                "session_id": session_id,
                 "message": "Voice session ready"
             })
+            print(f"✅ Connected message sent successfully!")
+            logger.info(f"Sent connected message with session_id: {session_id}")
 
             # Create two concurrent tasks:
             # 1. Relay audio from mobile to session
@@ -115,38 +140,79 @@ async def websocket_voice(websocket: WebSocket):
             async def relay_mobile_to_session():
                 """Forward audio from mobile to OpenAI session."""
                 try:
+                    print("🎯 relay_mobile_to_session task started, waiting for messages...")
+                    logger.info("🎯 relay_mobile_to_session task started, waiting for messages...")
                     while True:
                         # Receive message from mobile
+                        print("⏳ Waiting to receive message from mobile...")
+                        logger.info("⏳ Waiting to receive message from mobile...")
                         data = await websocket.receive_json()
+                        print(f"✅ Received message from mobile: type={data.get('type')}, keys={list(data.keys())}")
+                        logger.info(f"✅ Received message from mobile: type={data.get('type')}, keys={list(data.keys())}")
 
                         if data["type"] == "audio":
                             # Decode base64 audio and send to session
                             audio_bytes = base64.b64decode(data["data"])
+                            print(f"🎵 Sending {len(audio_bytes)} bytes of audio to OpenAI (seq: {data.get('seq')})")
+                            logger.info(f"Sending {len(audio_bytes)} bytes of audio to OpenAI")
                             await session.send_audio(audio_bytes)
+                            print(f"✅ Audio chunk {data.get('seq')} sent to OpenAI")
 
                         elif data["type"] == "stop":
+                            print(f"⏹️ Mobile requested stop (final_seq: {data.get('final_seq')})")
                             logger.info("Mobile requested stop")
-                            break
+                            
+                            # Send 1 second of silence so VAD can detect speech end
+                            # 16kHz * 2 bytes per sample * 1.0 seconds = 32000 bytes
+                            import asyncio
+                            silence = b'\x00' * 32000
+                            print("🔇 Sending 1 second of silence to trigger VAD speech_stopped...")
+                            await session.send_audio(silence)
+                            print("✅ Silence sent")
+                            
+                            # Give VAD time to process and trigger speech_stopped
+                            await asyncio.sleep(0.5)
+                            print("✅ Waited 500ms for VAD processing...")
+                            
+                            # Keep this task alive to maintain the WebSocket connection
+                            await asyncio.sleep(float('inf'))
 
                 except WebSocketDisconnect:
                     logger.info("Mobile disconnected")
                 except Exception as e:
-                    logger.error(f"Error relaying mobile audio: {e}")
+                    logger.error(f"Error relaying mobile audio: {e}", exc_info=True)
 
             async def relay_session_to_mobile():
                 """Forward events from OpenAI session to mobile."""
                 try:
+                    print("🔵 relay_session_to_mobile task started, listening for OpenAI events...")
                     async for event in session:
+                        # Only log important events, not every raw model event
+                        event_name = type(event).__name__
+                        if event_name != "RealtimeRawModelEvent":
+                            event_type = getattr(event, 'type', 'N/A')
+                            print(f"📥 Event: {event_name} (type: {event_type})")
                         await handle_session_event(event, websocket)
+                    print(f"⚠️ OpenAI session event stream ended (processed {event_count} events)")
 
                 except Exception as e:
+                    print(f"❌ Error in relay_session_to_mobile: {e}")
                     logger.error(f"Error relaying session events: {e}")
 
             # Run both tasks concurrently
-            await asyncio.gather(
-                relay_mobile_to_session(),
-                relay_session_to_mobile()
-            )
+            print("🔵 Starting concurrent relay tasks...")
+            logger.info("Starting concurrent relay tasks...")
+            try:
+                print("🔵 About to call asyncio.gather()...")
+                await asyncio.gather(
+                    relay_mobile_to_session(),
+                    relay_session_to_mobile(),
+                    return_exceptions=True
+                )
+                print("🔵 asyncio.gather() completed")
+            except Exception as e:
+                print(f"❌ Error in concurrent tasks: {e}")
+                logger.error(f"Error in concurrent tasks: {e}", exc_info=True)
 
     except WebSocketDisconnect:
         logger.info("Client disconnected")
@@ -256,17 +322,43 @@ async def handle_session_event(
             # Look for transcript events here
             raw_event = event.data
             
-            # Convert Pydantic model to dict if needed
-            if hasattr(raw_event, 'model_dump'):
-                raw_event_dict = raw_event.model_dump()
-            elif hasattr(raw_event, 'dict'):
-                raw_event_dict = raw_event.dict()
+            # The actual event data is nested inside raw_event.data
+            if hasattr(raw_event, 'data'):
+                actual_event_data = raw_event.data
             else:
-                raw_event_dict = dict(raw_event) if isinstance(raw_event, dict) else {}
+                actual_event_data = raw_event
+            
+            # Convert to dict
+            if hasattr(actual_event_data, 'model_dump'):
+                raw_event_dict = actual_event_data.model_dump()
+            elif hasattr(actual_event_data, 'dict'):
+                raw_event_dict = actual_event_data.dict()
+            elif isinstance(actual_event_data, dict):
+                raw_event_dict = actual_event_data
+            else:
+                raw_event_dict = {}
+
+            event_type = raw_event_dict.get("type", "unknown")
+            # Only log important raw events
+            important_events = [
+                "conversation.item.input_audio_transcription.completed",
+                "conversation.item.input_audio_transcription.delta",
+                "input_audio_buffer.speech_started",
+                "input_audio_buffer.speech_stopped",
+                "input_audio_buffer.committed",
+                "conversation.item.created",
+                "response.created"
+            ]
+            if event_type in important_events:
+                print(f"🔔 Raw OpenAI event: {event_type}")
+            elif event_type == "unknown":
+                # Log unknown events to debug
+                print(f"⚠️ Unknown event type in: {raw_event_dict}")
 
             if raw_event_dict.get("type") == "conversation.item.input_audio_transcription.completed":
                 # User's speech was transcribed!
                 transcript = raw_event_dict.get("transcript", "")
+                print(f"📝 TRANSCRIPT RECEIVED: '{transcript}'")
 
                 # Store transcript in context variable so tools can access it
                 current_transcript_context.set(transcript)
@@ -275,6 +367,7 @@ async def handle_session_event(
                     "type": "transcript",
                     "text": transcript
                 })
+                print(f"✅ Transcript sent to mobile: '{transcript}'")
                 logger.info(f"Transcript: {transcript}")
 
             elif raw_event_dict.get("type") == "conversation.item.input_audio_transcription.delta":
