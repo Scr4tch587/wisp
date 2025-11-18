@@ -255,10 +255,18 @@ async def handle_session_event(
             # Raw events from OpenAI Realtime API
             # Look for transcript events here
             raw_event = event.data
+            
+            # Convert Pydantic model to dict if needed
+            if hasattr(raw_event, 'model_dump'):
+                raw_event_dict = raw_event.model_dump()
+            elif hasattr(raw_event, 'dict'):
+                raw_event_dict = raw_event.dict()
+            else:
+                raw_event_dict = dict(raw_event) if isinstance(raw_event, dict) else {}
 
-            if raw_event.get("type") == "conversation.item.input_audio_transcription.completed":
+            if raw_event_dict.get("type") == "conversation.item.input_audio_transcription.completed":
                 # User's speech was transcribed!
-                transcript = raw_event.get("transcript", "")
+                transcript = raw_event_dict.get("transcript", "")
 
                 # Store transcript in context variable so tools can access it
                 current_transcript_context.set(transcript)
@@ -269,25 +277,25 @@ async def handle_session_event(
                 })
                 logger.info(f"Transcript: {transcript}")
 
-            elif raw_event.get("type") == "conversation.item.input_audio_transcription.delta":
+            elif raw_event_dict.get("type") == "conversation.item.input_audio_transcription.delta":
                 # Partial transcript (streaming)
-                delta = raw_event.get("delta", "")
+                delta = raw_event_dict.get("delta", "")
                 await websocket.send_json({
                     "type": "transcript_delta",
                     "text": delta
                 })
 
-            elif raw_event.get("type") == "response.text.delta":
+            elif raw_event_dict.get("type") == "response.text.delta":
                 # Agent's text response (streaming)
-                delta = raw_event.get("delta", "")
+                delta = raw_event_dict.get("delta", "")
                 await websocket.send_json({
                     "type": "agent_text_delta",
                     "text": delta
                 })
 
-            elif raw_event.get("type") == "response.text.done":
+            elif raw_event_dict.get("type") == "response.text.done":
                 # Agent's complete text response
-                text = raw_event.get("text", "")
+                text = raw_event_dict.get("text", "")
                 await websocket.send_json({
                     "type": "agent_text",
                     "text": text

@@ -84,9 +84,16 @@ export default function HomeScreen() {
 
         <Pressable
           onPress={() => router.push('/capture')}
-          className="bg-blue-500 w-36 h-36 rounded-full items-center justify-center shadow-lg active:bg-blue-600"
+          className="bg-blue-500 w-36 h-36 rounded-full items-center justify-center shadow-lg active:bg-blue-600 mb-4"
         >
           <Text className="text-6xl">🎤</Text>
+        </Pressable>
+
+        <Pressable
+          onPress={() => router.push('/test-voice')}
+          className="bg-green-500 px-6 py-3 rounded-lg active:bg-green-600"
+        >
+          <Text className="text-white font-semibold">🧪 Test Voice Capture</Text>
         </Pressable>
 
         <Text className="text-slate-400 mt-8 text-base">
