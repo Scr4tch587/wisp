@@ -1,6 +1,5 @@
-# GitLab CI/CD pipeline for building and deploying the backend to EC2.
-# This pipeline is configured for a GitLab instance using a dedicated SHELL executor
-# on an EC2 instance with Docker installed. It does not use shared runners.
+# GitLab CI/CD pipeline for building and deploying the backend to EC2
+# Optimized for a GitLab *shell executor* running on a small EC2 instance.
 
 stages:
   - test
@@ -8,25 +7,28 @@ stages:
   - deploy
 
 variables:
-  # Using the commit SHA for a unique and traceable image tag.
   DOCKER_IMAGE_TAG: $CI_COMMIT_SHORT_SHA
   BACKEND_DIR: Project/src/backend
   TESTS_DIR: Project/tests
 
+# ---------------------------------------------------------
+# TEST STAGE
+# ---------------------------------------------------------
+
 run_tests:
   stage: test
-  # This job runs on a shell executor and uses Docker to run tests in a container.
   variables:
-    # Tell git to ignore permission errors when cleaning (skip files it can't delete)
     GIT_CLEAN_FLAGS: -ffdx -e __pycache__ -e .pytest_cache
   before_script:
-    # Clean up __pycache__ and .pytest_cache from previous runs (owned by Docker root user)
-    # This runs AFTER git checkout, so we clean up what git couldn't delete
-    - echo "Cleaning up cache directories that git couldn't remove..."
-    - docker run --rm -v "$CI_PROJECT_DIR:$CI_PROJECT_DIR" -w "$CI_PROJECT_DIR" python:3.14 bash -c "find . -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true"
-    - docker run --rm -v "$CI_PROJECT_DIR:$CI_PROJECT_DIR" -w "$CI_PROJECT_DIR" python:3.14 bash -c "find . -type d -name .pytest_cache -exec rm -rf {} + 2>/dev/null || true"
+    # Clean Docker garbage before doing anything
+    - echo "=== Cleaning Docker storage ==="
+    - docker system prune -af || true
+    - docker volume prune -f || true
+    - docker builder prune -af || true
+    - echo "=== Cleaning old __pycache__ ==="
+    - docker run --rm -v "$CI_PROJECT_DIR:$CI_PROJECT_DIR" -w "$CI_PROJECT_DIR" python:3.14 bash -c "find . -type d -name __pycache__ -exec rm -rf {} + || true"
   script:
-    - echo "Running tests inside a python:3.14 container..."
+    - echo "=== Running tests inside container ==="
     - |
       docker run --rm \
         -v "$CI_PROJECT_DIR:$CI_PROJECT_DIR" \
@@ -35,98 +37,103 @@ run_tests:
         python:3.14 \
         bash -c "
           set -e;
-          echo --- Upgrading pip ---;
           pip install --upgrade pip;
-          echo --- Installing dependencies from cache if available ---;
           pip install pytest;
           cd $BACKEND_DIR && pip install -r requirements.txt;
-          echo --- Running tests ---;
           cd $CI_PROJECT_DIR/$TESTS_DIR;
           pytest -v;
         "
   after_script:
-    # Clean up __pycache__ after tests (so next run doesn't have permission issues)
-    - echo "Cleaning up cache directories after tests..."
-    - docker run --rm -v "$CI_PROJECT_DIR:$CI_PROJECT_DIR" -w "$CI_PROJECT_DIR" python:3.14 bash -c "find . -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true"
-    - docker run --rm -v "$CI_PROJECT_DIR:$CI_PROJECT_DIR" -w "$CI_PROJECT_DIR" python:3.14 bash -c "find . -type d -name .pytest_cache -exec rm -rf {} + 2>/dev/null || true"
+    - docker run --rm -v "$CI_PROJECT_DIR:$CI_PROJECT_DIR" python:3.14 bash -c "find . -type d -name __pycache__ -exec rm -rf {} + || true"
   rules:
-    # Run tests on all branches
     - if: $CI_PIPELINE_SOURCE == "push"
+
+
+# ---------------------------------------------------------
+# BUILD STAGE
+# ---------------------------------------------------------
 
 build_backend:
   stage: build
-  # This job runs on a shell executor and assumes Docker is installed and configured.
   before_script:
-    - echo "Logging into GitLab Container Registry..."
+    - echo "=== Cleaning Docker space ==="
+    - docker system prune -af || true
+    - docker volume prune -f || true
+    - docker builder prune -af || true
+
+    - echo "=== Logging into GitLab registry ==="
     - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+
   script:
-    - echo "Building Docker image..."
+    - echo "=== Attempting to pull previous image for caching ==="
+    - docker pull "$CI_REGISTRY_IMAGE/wisp-backend:latest" || true
+
+    - echo "=== Building Docker image ==="
     - |
       docker build \
+        --cache-from "$CI_REGISTRY_IMAGE/wisp-backend:latest" \
         --pull \
         -t "$CI_REGISTRY_IMAGE/wisp-backend:$DOCKER_IMAGE_TAG" \
+        -t "$CI_REGISTRY_IMAGE/wisp-backend:latest" \
         -f "$BACKEND_DIR/Dockerfile" \
         "$BACKEND_DIR"
-    - echo "Pushing Docker image to registry..."
+
+    - echo "=== Pushing new images ==="
     - docker push "$CI_REGISTRY_IMAGE/wisp-backend:$DOCKER_IMAGE_TAG"
+    - docker push "$CI_REGISTRY_IMAGE/wisp-backend:latest"
+
   rules:
-    # This job runs on any push to the main branch.
     - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "push"
+
+
+# ---------------------------------------------------------
+# DEPLOY STAGE
+# ---------------------------------------------------------
 
 deploy_backend:
   stage: deploy
-  # This job runs on a shell executor and assumes ssh-client tools are installed.
   before_script:
-    # Ensure ssh-agent is installed (using yum for Amazon Linux/CentOS/RHEL)
-    - 'command -v ssh-agent >/dev/null || ( echo "Installing openssh-client..." && sudo yum install -y openssh-clients )'
+    - 'command -v ssh-agent >/dev/null || (echo "Installing openssh-client..." && sudo yum install -y openssh-clients)'
     - eval $(ssh-agent -s)
     - echo "$EC2_SSH_KEY" | base64 -d > /tmp/ec2_key
     - chmod 600 /tmp/ec2_key
     - ssh-add /tmp/ec2_key
-    - mkdir -p ~/.ssh
-    - chmod 700 ~/.ssh
-    - echo "Scanning EC2 host key..."
+    - mkdir -p ~/.ssh && chmod 700 ~/.ssh
     - ssh-keyscan "$EC2_HOST" >> ~/.ssh/known_hosts
-    - chmod 644 ~/.ssh/known_hosts
+
   script:
     - |
       ssh "$EC2_USER@$EC2_HOST" \
-        "GITLAB_PAT='${GITLAB_PAT}' \
-         CI_REGISTRY_USER='${CI_REGISTRY_USER}' \
-         CI_REGISTRY_PASSWORD='${CI_REGISTRY_PASSWORD}' \
-         CI_REGISTRY='${CI_REGISTRY}' \
-         CI_REGISTRY_IMAGE='${CI_REGISTRY_IMAGE}' \
-         DOCKER_IMAGE_TAG='${DOCKER_IMAGE_TAG}' \
-         bash -s" <<'ENDSSH'
-        set -e
+      "GITLAB_PAT='${GITLAB_PAT}' \
+       CI_REGISTRY_USER='${CI_REGISTRY_USER}' \
+       CI_REGISTRY_PASSWORD='${CI_REGISTRY_PASSWORD}' \
+       CI_REGISTRY='${CI_REGISTRY}' \
+       CI_REGISTRY_IMAGE='${CI_REGISTRY_IMAGE}' \
+       DOCKER_IMAGE_TAG='${DOCKER_IMAGE_TAG}' \
+       bash -s" <<'ENDSSH'
 
+        set -e
         PROJ_DIR="/home/ec2-user/project_team_2"
         BACKEND_DIR="${PROJ_DIR}/Project/src/backend"
         GIT_URL="https://w259yang:${GITLAB_PAT}@git.uwaterloo.ca/se101-fall2025/projects/project_team_2.git"
 
-        # Add the repository directory to git's safe list
-        git config --global --add safe.directory "${PROJ_DIR}"
+        git config --global --add safe.directory "$PROJ_DIR"
 
-        echo "--- Setting up repository on EC2 ---"
-        if [ ! -d "${PROJ_DIR}/.git" ]; then
-          echo "Cloning repository for the first time..."
+        if [ ! -d "$PROJ_DIR/.git" ]; then
           git clone "$GIT_URL" "$PROJ_DIR"
         else
-          echo "Repository exists. Pulling latest changes..."
-          cd "${PROJ_DIR}"
+          cd "$PROJ_DIR"
           git remote set-url origin "$GIT_URL"
           git fetch origin
           git checkout main
           git pull origin main
         fi
 
-        echo "--- Deploying new backend version ---"
         cd "$BACKEND_DIR"
-        docker login -u "${CI_REGISTRY_USER}" -p "${CI_REGISTRY_PASSWORD}" "${CI_REGISTRY}"
-        docker pull "${CI_REGISTRY_IMAGE}/wisp-backend:${DOCKER_IMAGE_TAG}"
-        export DOCKER_IMAGE_TAG=${DOCKER_IMAGE_TAG}
-        export CI_REGISTRY_IMAGE=${CI_REGISTRY_IMAGE}
+        docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+        docker pull "$CI_REGISTRY_IMAGE/wisp-backend:$DOCKER_IMAGE_TAG"
         docker-compose up -d --force-recreate
+
       ENDSSH
   rules:
     - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "push"
