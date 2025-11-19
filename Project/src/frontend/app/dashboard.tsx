@@ -15,6 +15,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Stack, useRouter } from 'expo-router';
+import { useAuth } from '@/lib/auth-context';
+import { fetchWisps, updateParsedVersion, deleteWisp, formatRelativeTime, type Wisp } from '@/lib/api';
 import { Animated, Pressable, View, Modal, ScrollView, Dimensions, Platform, Keyboard, KeyboardEvent, TouchableWithoutFeedback, Easing, TextInput, KeyboardAvoidingView } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GestureDetector, Gesture } from 'react-native-gesture-handler';
@@ -111,17 +113,36 @@ const getStatusColor = (status: string) => {
   }
 };
 
+// Helper type for UI display
+type DisplayWisp = {
+  id: string;
+  parsedVersionId: string | null; // ID of the first parsed version for updates
+  title: string;
+  description: string;
+  transcript: string;
+  timestamp: string;
+  priority: 'low' | 'medium' | 'high';
+  status: string;
+};
+
 export default function DashboardScreen() {
   const router = useRouter();
+  const { session } = useAuth();
   const [isRecording, setIsRecording] = React.useState(false);
   const [chatInput, setChatInput] = React.useState('');
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   const [modalVisible, setModalVisible] = React.useState(false);
-  const [selectedWisp, setSelectedWisp] = React.useState<typeof RECENT_WISPS[0] | null>(null);
+  const [selectedWisp, setSelectedWisp] = React.useState<DisplayWisp | null>(null);
   const [wispTitle, setWispTitle] = React.useState('');
   const [wispDescription, setWispDescription] = React.useState('');
   const [transcriptModalVisible, setTranscriptModalVisible] = React.useState(false);
   const [detailScrollY, setDetailScrollY] = React.useState(0);
+
+  // Real data state
+  const [wisps, setWisps] = React.useState<DisplayWisp[]>([]);
+  const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState<string | null>(null);
+
   const slideAnim = React.useRef(new Animated.Value(-SCREEN_WIDTH * 0.8)).current;
   const backdropOpacity = React.useRef(new Animated.Value(0)).current;
   const cardsTranslateY = React.useRef(new Animated.Value(0)).current;
@@ -130,6 +151,86 @@ export default function DashboardScreen() {
   const insets = useSafeAreaInsets();
   const isIOS = Platform.OS === 'ios';
   const showFloatingChrome = detailScrollY > 12;
+
+  // Save current wisp changes to backend
+  const saveCurrentWisp = React.useCallback(async () => {
+    if (!selectedWisp || !selectedWisp.parsedVersionId || !session?.access_token) {
+      return;
+    }
+
+    // Check if anything changed
+    const titleChanged = wispTitle !== selectedWisp.title;
+    const descriptionChanged = wispDescription !== selectedWisp.description;
+
+    if (!titleChanged && !descriptionChanged) {
+      return;
+    }
+
+    try {
+      const updates: { title?: string; description?: string } = {};
+      if (titleChanged) updates.title = wispTitle;
+      if (descriptionChanged) updates.description = wispDescription;
+
+      await updateParsedVersion(
+        selectedWisp.id,
+        selectedWisp.parsedVersionId,
+        updates,
+        session.access_token
+      );
+
+      // Update local state to reflect saved changes
+      setWisps(prev => prev.map(w =>
+        w.id === selectedWisp.id
+          ? { ...w, title: wispTitle, description: wispDescription }
+          : w
+      ));
+
+      console.log('Wisp saved successfully');
+    } catch (err) {
+      console.error('Failed to save wisp:', err);
+      // Could show a toast here
+    }
+  }, [selectedWisp, wispTitle, wispDescription, session?.access_token]);
+
+  // Fetch wisps on mount
+  React.useEffect(() => {
+    async function loadWisps() {
+      if (!session?.access_token) {
+        setLoading(false);
+        return;
+      }
+
+      try {
+        setLoading(true);
+        const data = await fetchWisps(session.access_token);
+
+        // Transform API data to display format
+        const displayWisps: DisplayWisp[] = data.map((wisp) => {
+          const firstParsed = wisp.parsed_versions[0];
+          return {
+            id: wisp.id,
+            parsedVersionId: firstParsed?.id ?? null,
+            title: firstParsed?.title ?? 'Untitled Wisp',
+            description: firstParsed?.description ?? '',
+            transcript: wisp.transcript ?? '',
+            timestamp: formatRelativeTime(wisp.created_at),
+            priority: firstParsed?.priority ?? 'medium',
+            status: wisp.status === 'pending_review' ? 'pending' : wisp.status === 'reviewed' ? 'done' : wisp.status,
+          };
+        });
+
+        setWisps(displayWisps);
+        setError(null);
+      } catch (err) {
+        console.error('Failed to fetch wisps:', err);
+        setError('Failed to load wisps');
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    loadWisps();
+  }, [session?.access_token]);
 
   const animateKeyboard = React.useCallback(
     (offset: number, duration = 220) => {
@@ -611,7 +712,8 @@ export default function DashboardScreen() {
                 {/* New Wisp Button */}
                 <View className="px-4 py-3">
                   <Button
-                    onPress={() => {
+                    onPress={async () => {
+                      await saveCurrentWisp();
                       setSelectedWisp(null);
                       setWispTitle('');
                       setWispDescription('');
@@ -629,58 +731,79 @@ export default function DashboardScreen() {
 
                 {/* Recent Wisps List */}
                 <ScrollView className="flex-1 px-2 py-1 border-t border-border">
-                  {RECENT_WISPS.map((wisp) => {
-                    const priorityColor = getPriorityColor(wisp.priority);
-                    const statusColor = getStatusColor(wisp.status);
+                  {loading ? (
+                    <View className="items-center justify-center py-8">
+                      <Text style={{ fontFamily: 'Manrope_400Regular', color: '#737373' }}>
+                        Loading wisps...
+                      </Text>
+                    </View>
+                  ) : error ? (
+                    <View className="items-center justify-center py-8">
+                      <Text style={{ fontFamily: 'Manrope_400Regular', color: '#DC2626' }}>
+                        {error}
+                      </Text>
+                    </View>
+                  ) : wisps.length === 0 ? (
+                    <View className="items-center justify-center py-8">
+                      <Text style={{ fontFamily: 'Manrope_400Regular', color: '#737373' }}>
+                        No wisps yet
+                      </Text>
+                    </View>
+                  ) : (
+                    wisps.map((wisp) => {
+                      const priorityColor = getPriorityColor(wisp.priority);
+                      const statusColor = getStatusColor(wisp.status);
 
-                    return (
-                      <Pressable
-                        key={wisp.id}
-                        onPress={() => {
-                          setSelectedWisp(wisp);
-                          setWispTitle(wisp.title);
-                          setWispDescription(wisp.description);
-                          setDrawerOpen(false);
-                        }}
-                        className="rounded-lg px-3 py-2 active:bg-secondary">
-                        <View className="flex-1">
-                          <Text
-                            className="text-sm"
-                            style={{ fontFamily: 'Manrope_500Medium', color: '#000000' }}>
-                            {wisp.title}
-                          </Text>
-
-                          {/* Priority and Status Pills */}
-                          <View className="flex-row gap-2 mt-1.5">
-                            <View style={{ backgroundColor: priorityColor.bg }} className="rounded-full px-2 py-0.5">
-                              <Text className="text-[10px] font-semibold" style={{ color: priorityColor.text }}>
-                                Priority: {wisp.priority.charAt(0).toUpperCase() + wisp.priority.slice(1)}
-                              </Text>
-                            </View>
-                            <View style={{ backgroundColor: statusColor.bg }} className="rounded-full px-2 py-0.5">
-                              <Text className="text-[10px] font-semibold" style={{ color: statusColor.text }}>
-                                Status: {wisp.status.split('-').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ')}
-                              </Text>
-                            </View>
-                          </View>
-
-                          {wisp.preview && (
+                      return (
+                        <Pressable
+                          key={wisp.id}
+                          onPress={async () => {
+                            await saveCurrentWisp();
+                            setSelectedWisp(wisp);
+                            setWispTitle(wisp.title);
+                            setWispDescription(wisp.description);
+                            setDrawerOpen(false);
+                          }}
+                          className="rounded-lg px-3 py-2 active:bg-secondary">
+                          <View className="flex-1">
                             <Text
-                              className="mt-1.5 text-xs"
-                              numberOfLines={2}
-                              style={{ fontFamily: 'Manrope_400Regular', color: '#737373' }}>
-                              {wisp.preview}
+                              className="text-sm"
+                              style={{ fontFamily: 'Manrope_500Medium', color: '#000000' }}>
+                              {wisp.title}
                             </Text>
-                          )}
-                          <Text
-                            className="mt-1 text-xs"
-                            style={{ fontFamily: 'Manrope_400Regular', color: '#737373' }}>
-                            {wisp.timestamp}
-                          </Text>
-                        </View>
-                      </Pressable>
-                    );
-                  })}
+
+                            {/* Priority and Status Pills */}
+                            <View className="flex-row gap-2 mt-1.5">
+                              <View style={{ backgroundColor: priorityColor.bg }} className="rounded-full px-2 py-0.5">
+                                <Text className="text-[10px] font-semibold" style={{ color: priorityColor.text }}>
+                                  Priority: {wisp.priority.charAt(0).toUpperCase() + wisp.priority.slice(1)}
+                                </Text>
+                              </View>
+                              <View style={{ backgroundColor: statusColor.bg }} className="rounded-full px-2 py-0.5">
+                                <Text className="text-[10px] font-semibold" style={{ color: statusColor.text }}>
+                                  Status: {wisp.status.split('-').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ')}
+                                </Text>
+                              </View>
+                            </View>
+
+                            {wisp.description && (
+                              <Text
+                                className="mt-1.5 text-xs"
+                                numberOfLines={2}
+                                style={{ fontFamily: 'Manrope_400Regular', color: '#737373' }}>
+                                {wisp.description}
+                              </Text>
+                            )}
+                            <Text
+                              className="mt-1 text-xs"
+                              style={{ fontFamily: 'Manrope_400Regular', color: '#737373' }}>
+                              {wisp.timestamp}
+                            </Text>
+                          </View>
+                        </Pressable>
+                      );
+                    })
+                  )}
                 </ScrollView>
 
                 {/* Settings Footer */}

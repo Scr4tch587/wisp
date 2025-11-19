@@ -211,7 +211,8 @@ class WispService:
     async def update_parsed_version(
         self,
         parsed_version_id: str,
-        updates: Dict[str, Any]
+        updates: Dict[str, Any],
+        access_token: Optional[str] = None
     ) -> Dict[str, Any]:
         """
         Update a specific parsed version (user refines an interpretation).
@@ -224,12 +225,15 @@ class WispService:
             parsed_version_id: ID of parsed version to update
             updates: Dictionary of fields to update
                 Allowed: title, description, priority, deadline, category
+            access_token: User's JWT token for RLS-enabled queries (optional)
 
         Returns:
             dict: Updated parsed version data
         """
+        client = self._get_supabase_client(access_token)
+
         try:
-            result = self.supabase.table("wisp_parsed_versions").update(updates).eq("id", parsed_version_id).execute()
+            result = client.table("wisp_parsed_versions").update(updates).eq("id", parsed_version_id).execute()
             if getattr(result, "data", None) is None or len(result.data) == 0:
                 raise HTTPException(status_code=404, detail="Parsed version not found")
             return result.data[0]
@@ -241,7 +245,8 @@ class WispService:
     async def list_recent_wisps(
         self,
         limit: int = 5,
-        user_id: Optional[str] = None
+        user_id: Optional[str] = None,
+        access_token: Optional[str] = None
     ) -> List[Dict[str, Any]]:
         """
         Get recent wisps for user.
@@ -253,16 +258,19 @@ class WispService:
         Args:
             limit: Number of wisps to return (default: 5)
             user_id: User ID to filter by (optional)
+            access_token: User's JWT token for RLS-enabled queries (optional)
 
         Returns:
             list: List of wisp dictionaries, sorted by created_at descending
         """
-        # FIXME: Proper test mocking needed
-        if self.supabase is None:
+        # Get authenticated client for RLS-enabled operations
+        client = self._get_supabase_client(access_token)
+
+        if client is None:
             raise HTTPException(status_code=503, detail="Database not configured")
 
         try:
-            query = self.supabase.table("wisps").select("*").order("created_at", desc=True)
+            query = client.table("wisps").select("*").order("created_at", desc=True)
             if limit:
                 query = query.limit(limit)
             if user_id:
@@ -273,7 +281,7 @@ class WispService:
             # Attach parsed versions for each wisp
             for r in rows:
                 try:
-                    pv_res = self.supabase.table("wisp_parsed_versions").select("*").eq("wisp_id", r.get("id")).order("idx", desc=False).execute()
+                    pv_res = client.table("wisp_parsed_versions").select("*").eq("wisp_id", r.get("id")).order("idx", desc=False).execute()
                     r["parsed_versions"] = pv_res.data if getattr(pv_res, "data", None) is not None else []
                 except Exception:
                     r["parsed_versions"] = []
@@ -282,24 +290,26 @@ class WispService:
         except Exception as e:
             raise HTTPException(status_code=503, detail=f"Database error listing wisps: {e}")
 
-    async def get_wisp_by_id(self, wisp_id: str) -> Optional[Dict[str, Any]]:
+    async def get_wisp_by_id(self, wisp_id: str, access_token: Optional[str] = None) -> Optional[Dict[str, Any]]:
         """
         Get a specific wisp by ID.
 
         Args:
             wisp_id: Wisp ID
+            access_token: User's JWT token for RLS-enabled queries (optional)
 
         Returns:
             dict: Wisp data or None if not found
         """
+        client = self._get_supabase_client(access_token)
 
         try:
-            res = self.supabase.table("wisps").select("*").eq("id", wisp_id).execute()
+            res = client.table("wisps").select("*").eq("id", wisp_id).execute()
             rows = res.data if getattr(res, "data", None) is not None else []
             if not rows:
                 return None
             wisp = rows[0]
-            pv_res = self.supabase.table("wisp_parsed_versions").select("*").eq("wisp_id", wisp_id).order("idx", desc=False).execute()
+            pv_res = client.table("wisp_parsed_versions").select("*").eq("wisp_id", wisp_id).order("idx", desc=False).execute()
             wisp["parsed_versions"] = pv_res.data if getattr(pv_res, "data", None) is not None else []
             return wisp
         except Exception as e:
