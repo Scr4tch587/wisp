@@ -1,3 +1,35 @@
+"""
+============================================================================
+WISP DATA MODELS - READ THIS BEFORE MAKING CHANGES
+============================================================================
+
+KNOWN ISSUES / TECH DEBT:
+
+1. DEADLINE IS IN THE WRONG PLACE
+   - Currently: `deadline` lives in `wisp_parsed_versions` table
+   - Should be: `deadline` should be in the `wisps` table
+
+   Why it's like this: Originally designed for multi-interpretation support where
+   each AI interpretation could have a different deadline guess. But we simplified
+   to always generate 1 interpretation, so now the deadline is awkwardly buried
+   in parsed_versions[0].deadline instead of being a top-level wisp field.
+
+   Workaround: Frontend reads deadline from wisp.parsed_versions[0].deadline
+
+   TODO: Add deadline column to wisps table and migrate data
+
+2. PARSED VERSIONS TABLE MIGHT BE OVERKILL
+   - We always generate exactly 1 interpretation now
+   - The whole parsed_versions table could potentially be flattened into wisps
+   - But keeping it allows us to add multi-interpretation support later
+
+3. NOTION_PAGE_ID IS PREMATURE
+   - Added for future Notion integration
+   - Not implemented yet, just a placeholder field
+
+============================================================================
+"""
+
 from pydantic import BaseModel, Field
 from typing import Optional, List
 from datetime import datetime
@@ -20,10 +52,9 @@ class Category(str, Enum):
 
 
 class WispStatus(str, Enum):
-    PENDING_REVIEW = "pending_review"
-    REVIEWED = "reviewed"
-    SENT_TO_NOTION = "sent_to_notion"
-    FAILED = "failed"
+    PENDING = "pending"
+    IN_PROGRESS = "in_progress"
+    DONE = "done"
 
 
 # ============================================================================
@@ -99,7 +130,7 @@ class WispResponse(BaseModel):
     id: str
     user_id: str
     transcript: Optional[str] = None  # Original voice transcript
-    status: WispStatus = WispStatus.PENDING_REVIEW
+    status: WispStatus = WispStatus.PENDING
     selected_parsed_version_id: Optional[str] = None  # ID of chosen interpretation
     audio_url: Optional[str] = None  # Link to audio file (S3/Supabase storage)
     notion_page_id: Optional[str] = None  # If sent to Notion, the page ID

@@ -17,7 +17,8 @@ import {
 import { Stack, useRouter } from 'expo-router';
 import { useAuth } from '@/lib/auth-context';
 import { fetchWisps, updateWisp, updateParsedVersion, deleteWisp, formatRelativeTime, type Wisp } from '@/lib/api';
-import { Animated, Pressable, View, Modal, ScrollView, Dimensions, Platform, Keyboard, KeyboardEvent, TouchableWithoutFeedback, Easing, TextInput, KeyboardAvoidingView } from 'react-native';
+import { Animated, Pressable, View, Modal, ScrollView, Dimensions, Platform, Keyboard, KeyboardEvent, TouchableWithoutFeedback, Easing, TextInput, KeyboardAvoidingView, StyleSheet } from 'react-native';
+import Markdown from 'react-native-markdown-display';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GestureDetector, Gesture } from 'react-native-gesture-handler';
 import ReanimatedAnimated, { FadeIn, FadeOut, SlideInUp, SlideOutUp } from 'react-native-reanimated';
@@ -109,11 +110,85 @@ const getPriorityColor = (priority: string) => {
 const getStatusColor = (status: string) => {
   switch (status) {
     case 'done': return { bg: '#D1FAE5', text: '#059669' }; // Green
-    case 'in-progress': return { bg: '#E0E7FF', text: '#4F46E5' }; // Indigo
+    case 'in_progress': return { bg: '#E0E7FF', text: '#4F46E5' }; // Indigo
     case 'pending': return { bg: '#F3F4F6', text: '#6B7280' }; // Gray
     default: return { bg: '#F3F4F6', text: '#6B7280' };
   }
 };
+
+// Helper to format status for display (in_progress -> In Progress)
+const formatStatus = (status: string) => {
+  return status.split('_').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+};
+
+// Markdown styles for rendering descriptions
+const markdownStyles = StyleSheet.create({
+  body: {
+    fontFamily: 'Manrope_400Regular',
+    fontSize: 16,
+    color: '#000000',
+    lineHeight: 24,
+  },
+  heading1: {
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 24,
+    marginTop: 16,
+    marginBottom: 8,
+  },
+  heading2: {
+    fontFamily: 'Manrope_600SemiBold',
+    fontSize: 20,
+    marginTop: 12,
+    marginBottom: 6,
+  },
+  heading3: {
+    fontFamily: 'Manrope_600SemiBold',
+    fontSize: 18,
+    marginTop: 8,
+    marginBottom: 4,
+  },
+  bullet_list: {
+    marginVertical: 8,
+  },
+  ordered_list: {
+    marginVertical: 8,
+  },
+  list_item: {
+    marginVertical: 4,
+  },
+  strong: {
+    fontFamily: 'Manrope_700Bold',
+  },
+  em: {
+    fontStyle: 'italic',
+  },
+  code_inline: {
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+    backgroundColor: '#F3F4F6',
+    paddingHorizontal: 4,
+    paddingVertical: 2,
+    borderRadius: 4,
+    fontSize: 14,
+  },
+  code_block: {
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+    backgroundColor: '#F3F4F6',
+    padding: 12,
+    borderRadius: 8,
+    fontSize: 14,
+    marginVertical: 8,
+  },
+  blockquote: {
+    borderLeftWidth: 4,
+    borderLeftColor: '#E5E5E5',
+    paddingLeft: 12,
+    marginVertical: 8,
+    opacity: 0.8,
+  },
+  link: {
+    color: '#4B4ACF',
+  },
+});
 
 // Helper type for UI display
 type DisplayWisp = {
@@ -236,7 +311,7 @@ export default function DashboardScreen() {
             transcript: wisp.transcript ?? '',
             timestamp: formatRelativeTime(wisp.updated_at),
             priority: firstParsed?.priority ?? 'medium',
-            status: wisp.status === 'pending_review' ? 'pending' : wisp.status === 'reviewed' ? 'done' : wisp.status,
+            status: wisp.status, // Now directly uses pending, in_progress, done
           };
         });
 
@@ -678,7 +753,7 @@ export default function DashboardScreen() {
                           <DropdownMenuTrigger asChild>
                             <Pressable style={{ backgroundColor: getStatusColor(selectedWisp.status).bg }} className="flex-row items-center rounded-full px-3 py-1 gap-1">
                               <Text className="text-xs font-semibold" style={{ color: getStatusColor(selectedWisp.status).text, fontFamily: 'Manrope_600SemiBold' }}>
-                                Status: {selectedWisp.status.split('-').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ')}
+                                Status: {formatStatus(selectedWisp.status)}
                               </Text>
                               {statusDropdownOpen ? (
                                 <ChevronUpIcon size={12} color={getStatusColor(selectedWisp.status).text} />
@@ -695,7 +770,7 @@ export default function DashboardScreen() {
                             <DropdownMenuItem onPress={async () => {
                               if (!session?.access_token) return;
                               try {
-                                await updateWisp(selectedWisp.id, { status: 'pending_review' }, session.access_token);
+                                await updateWisp(selectedWisp.id, { status: 'pending' }, session.access_token);
                                 const updatedWisp = { ...selectedWisp, status: 'pending', timestamp: 'just now' };
                                 setSelectedWisp(updatedWisp);
                                 setWisps(prev => {
@@ -704,13 +779,13 @@ export default function DashboardScreen() {
                                 });
                               } catch (err) { console.error('Failed to update status:', err); }
                             }}>
-                              <Text style={{ color: '#6B7280' }}>To Do</Text>
+                              <Text style={{ color: '#6B7280' }}>Pending</Text>
                             </DropdownMenuItem>
                             <DropdownMenuItem onPress={async () => {
                               if (!session?.access_token) return;
                               try {
-                                await updateWisp(selectedWisp.id, { status: 'in-progress' }, session.access_token);
-                                const updatedWisp = { ...selectedWisp, status: 'in-progress', timestamp: 'just now' };
+                                await updateWisp(selectedWisp.id, { status: 'in_progress' }, session.access_token);
+                                const updatedWisp = { ...selectedWisp, status: 'in_progress', timestamp: 'just now' };
                                 setSelectedWisp(updatedWisp);
                                 setWisps(prev => {
                                   const updated = prev.map(w => w.id === selectedWisp.id ? updatedWisp : w);
@@ -723,7 +798,7 @@ export default function DashboardScreen() {
                             <DropdownMenuItem onPress={async () => {
                               if (!session?.access_token) return;
                               try {
-                                await updateWisp(selectedWisp.id, { status: 'reviewed' }, session.access_token);
+                                await updateWisp(selectedWisp.id, { status: 'done' }, session.access_token);
                                 const updatedWisp = { ...selectedWisp, status: 'done', timestamp: 'just now' };
                                 setSelectedWisp(updatedWisp);
                                 setWisps(prev => {
@@ -739,7 +814,12 @@ export default function DashboardScreen() {
                       </View>
                     )}
 
-                    {/* Editable Description */}
+                    {/* Editable Description with Markdown Rendering
+
+                        TODO: Add rich text editor for users who don't know markdown
+                        For now: users edit raw markdown, it renders nicely
+                        The AI agent generates markdown formatting automatically
+                    */}
                     <TextInput
                       value={wispDescription}
                       onChangeText={setWispDescription}
@@ -756,6 +836,18 @@ export default function DashboardScreen() {
                       multiline
                       scrollEnabled={false}
                     />
+
+                    {/* Markdown Preview - shows rendered version below the editor */}
+                    {wispDescription.trim() !== '' && (
+                      <View style={{ marginTop: 16, paddingTop: 16, borderTopWidth: 1, borderTopColor: '#E5E5E5' }}>
+                        <Text style={{ fontFamily: 'Manrope_500Medium', fontSize: 12, color: '#737373', marginBottom: 8 }}>
+                          Preview
+                        </Text>
+                        <Markdown style={markdownStyles}>
+                          {wispDescription}
+                        </Markdown>
+                      </View>
+                    )}
                   </View>
               </ScrollView>
               </View>
@@ -945,7 +1037,7 @@ export default function DashboardScreen() {
                               </View>
                               <View style={{ backgroundColor: statusColor.bg }} className="rounded-full px-2 py-0.5">
                                 <Text className="text-[10px] font-semibold" style={{ color: statusColor.text }}>
-                                  Status: {wisp.status.split('-').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ')}
+                                  Status: {formatStatus(wisp.status)}
                                 </Text>
                               </View>
                             </View>

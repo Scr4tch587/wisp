@@ -97,7 +97,7 @@ Your response: "Created a wisp for fixing the bug tomorrow at 9am. I wasn't sure
 # Wisp Structure
 Each parsed version (interpretation) contains:
 - **Title**: Clear, concise summary (3-8 words)
-- **Description**: Main details in markdown format
+- **Description**: Main details in markdown (use bullet points, bold, headers as needed)
 - **Category**: Type of idea (task, reminder, note, idea, meeting, etc.)
 - **Priority**: Urgency level (low, medium, high)
 - **Deadline**: When it's due (ISO datetime or null)

@@ -113,7 +113,7 @@ class WispService:
             "id": wisp_id,
             "user_id": user_id,
             "transcript": transcript,
-            "status": "pending_review",
+            "status": "pending",
             "selected_parsed_version_id": None,
             "audio_url": audio_url,
             "notion_page_id": None,

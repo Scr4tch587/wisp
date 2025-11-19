@@ -19,7 +19,7 @@ export type Wisp = {
   id: string;
   user_id: string;
   transcript: string | null;
-  status: 'pending_review' | 'reviewed' | 'sent_to_notion' | 'failed';
+  status: 'pending' | 'in_progress' | 'done';
   selected_parsed_version_id: string | null;
   audio_url: string | null;
   notion_page_id: string | null;
