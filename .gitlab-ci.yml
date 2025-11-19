@@ -7,6 +7,7 @@ stages:
   - deploy
 
 variables:
+  GIT_STRATEGY: none
   DOCKER_IMAGE_TAG: $CI_COMMIT_SHORT_SHA
   BACKEND_DIR: Project/src/backend
   TESTS_DIR: Project/tests
@@ -17,18 +18,24 @@ variables:
 
 run_tests:
   stage: test
-  variables:
-    GIT_CLEAN_FLAGS: -ffdx -e __pycache__ -e .pytest_cache
   before_script:
-    # Clean Docker garbage before doing anything
-    - echo "=== Cleaning Docker storage ==="
+    - echo "=== Cleaning Docker and workspace ==="
     - docker system prune -af || true
     - docker volume prune -f || true
     - docker builder prune -af || true
-    - echo "=== Cleaning old __pycache__ ==="
-    - docker run --rm -v "$CI_PROJECT_DIR:$CI_PROJECT_DIR" -w "$CI_PROJECT_DIR" python:3.14 bash -c "find . -type d -name __pycache__ -exec rm -rf {} + || true"
+
+    # Fully delete workspace (root inside container)
+    - echo "=== Deleting workspace (root) ==="
+    - docker run --rm -v "$CI_PROJECT_DIR:$CI_PROJECT_DIR" -w "$CI_PROJECT_DIR" alpine sh -c "rm -rf ./* ./.??* || true"
+
+    # Re-clone clean repository
+    - echo "=== Re-cloning repo ==="
+    - git clone "$CI_REPOSITORY_URL" "$CI_PROJECT_DIR"
+    - cd "$CI_PROJECT_DIR"
+    - git checkout "$CI_COMMIT_SHA"
+
   script:
-    - echo "=== Running tests inside container ==="
+    - echo "=== Running tests ==="
     - |
       docker run --rm \
         -v "$CI_PROJECT_DIR:$CI_PROJECT_DIR" \
@@ -43,10 +50,9 @@ run_tests:
           cd $CI_PROJECT_DIR/$TESTS_DIR;
           pytest -v;
         "
-  after_script:
-    - docker run --rm -v "$CI_PROJECT_DIR:$CI_PROJECT_DIR" python:3.14 bash -c "find . -type d -name __pycache__ -exec rm -rf {} + || true"
   rules:
     - if: $CI_PIPELINE_SOURCE == "push"
+
 
 
 # ---------------------------------------------------------
