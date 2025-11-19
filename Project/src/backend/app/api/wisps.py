@@ -71,18 +71,20 @@ async def get_wisp(wisp_id: str, user_id: str = Depends(get_current_user)):
 
 
 @router.put("/{wisp_id}", response_model=WispResponse)
-async def update_wisp(wisp_id: str, update: WispUpdate, user_id: str = Depends(get_current_user)):
+async def update_wisp(wisp_id: str, update: WispUpdate, auth: tuple[str, str] = Depends(get_current_user_with_token)):
     """
     Update top-level wisp fields (status, selected_parsed_version_id, audio_url, notion_page_id).
     """
+    user_id, access_token = auth
+
     # Verify ownership first
-    existing = await wisp_service.get_wisp_by_id(wisp_id)
+    existing = await wisp_service.get_wisp_by_id(wisp_id, access_token=access_token)
     if existing is None:
         raise HTTPException(status_code=404, detail="Wisp not found")
     if existing.get("user_id") != user_id:
         raise HTTPException(status_code=403, detail="Forbidden")
 
-    updated = await wisp_service.update_wisp(wisp_id, update.dict(exclude_unset=True))
+    updated = await wisp_service.update_wisp(wisp_id, update.dict(exclude_unset=True), access_token=access_token)
     return updated
 
 
@@ -119,15 +121,17 @@ async def update_parsed_version(
 
 
 @router.delete("/{wisp_id}")
-async def delete_wisp(wisp_id: str, user_id: str = Depends(get_current_user)):
+async def delete_wisp(wisp_id: str, auth: tuple[str, str] = Depends(get_current_user_with_token)):
     """
     Delete a wisp and its parsed versions.
     """
-    existing = await wisp_service.get_wisp_by_id(wisp_id)
+    user_id, access_token = auth
+
+    existing = await wisp_service.get_wisp_by_id(wisp_id, access_token=access_token)
     if existing is None:
         raise HTTPException(status_code=404, detail="Wisp not found")
     if existing.get("user_id") != user_id:
         raise HTTPException(status_code=403, detail="Forbidden")
 
-    await wisp_service.delete_wisp(wisp_id)
+    await wisp_service.delete_wisp(wisp_id, access_token=access_token)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -170,7 +170,8 @@ class WispService:
     async def update_wisp(
         self,
         wisp_id: str,
-        updates: Dict[str, Any]
+        updates: Dict[str, Any],
+        access_token: Optional[str] = None
     ) -> Dict[str, Any]:
         """
         Update wisp-level fields (status, selected_parsed_version_id, etc.)
@@ -184,10 +185,13 @@ class WispService:
             wisp_id: ID of wisp to update
             updates: Dictionary of wisp-level fields to update
                 Allowed: status, selected_parsed_version_id, audio_url, notion_page_id
+            access_token: User's JWT token for RLS-enabled queries (optional)
 
         Returns:
             dict: Updated wisp data with all parsed versions
         """
+        client = self._get_supabase_client(access_token)
+
         # Add timestamp to updates
         updates["updated_at"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
 
@@ -195,11 +199,11 @@ class WispService:
         sel_pv = updates.get("selected_parsed_version_id")
         try:
             if sel_pv:
-                pv_check = self.supabase.table("wisp_parsed_versions").select("id").eq("id", sel_pv).eq("wisp_id", wisp_id).execute()
+                pv_check = client.table("wisp_parsed_versions").select("id").eq("id", sel_pv).eq("wisp_id", wisp_id).execute()
                 if getattr(pv_check, "data", None) is None or len(pv_check.data) == 0:
                     raise HTTPException(status_code=400, detail="selected_parsed_version_id does not belong to this wisp")
 
-            result = self.supabase.table("wisps").update(updates).eq("id", wisp_id).execute()
+            result = client.table("wisps").update(updates).eq("id", wisp_id).execute()
             if getattr(result, "data", None) is None or len(result.data) == 0:
                 raise HTTPException(status_code=404, detail="Wisp not found")
             return result.data[0]
@@ -236,7 +240,15 @@ class WispService:
             result = client.table("wisp_parsed_versions").update(updates).eq("id", parsed_version_id).execute()
             if getattr(result, "data", None) is None or len(result.data) == 0:
                 raise HTTPException(status_code=404, detail="Parsed version not found")
-            return result.data[0]
+
+            # Also update the parent wisp's updated_at timestamp
+            parsed_version = result.data[0]
+            wisp_id = parsed_version.get("wisp_id")
+            if wisp_id:
+                from datetime import datetime
+                client.table("wisps").update({"updated_at": datetime.utcnow().isoformat()}).eq("id", wisp_id).execute()
+
+            return parsed_version
         except HTTPException:
             raise
         except Exception as e:
@@ -270,7 +282,7 @@ class WispService:
             raise HTTPException(status_code=503, detail="Database not configured")
 
         try:
-            query = client.table("wisps").select("*").order("created_at", desc=True)
+            query = client.table("wisps").select("*").order("updated_at", desc=True)
             if limit:
                 query = query.limit(limit)
             if user_id:
@@ -316,13 +328,15 @@ class WispService:
             raise HTTPException(status_code=503, detail=f"Database error fetching wisp: {e}")
 
 
-    async def delete_wisp(self, wisp_id: str) -> None:
+    async def delete_wisp(self, wisp_id: str, access_token: Optional[str] = None) -> None:
         """Delete a wisp and its parsed versions."""
+        client = self._get_supabase_client(access_token)
+
         try:
             # Delete parsed versions first
-            self.supabase.table("wisp_parsed_versions").delete().eq("wisp_id", wisp_id).execute()
+            client.table("wisp_parsed_versions").delete().eq("wisp_id", wisp_id).execute()
             # Delete the wisp
-            res = self.supabase.table("wisps").delete().eq("id", wisp_id).execute()
+            res = client.table("wisps").delete().eq("id", wisp_id).execute()
             if getattr(res, "data", None) is None or len(res.data) == 0:
                 raise HTTPException(status_code=404, detail="Wisp not found")
             return None

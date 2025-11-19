@@ -64,7 +64,7 @@ def _get_user_id_context():
 
 SYSTEM_PROMPT = """
 You are Wisp, an AI assistant that helps users capture and organize their fleeting thoughts and ideas.
-
+ 
 # Your Role
 You help users quickly capture ideas through voice and transform them into structured "wisps" - organized notes.
 
