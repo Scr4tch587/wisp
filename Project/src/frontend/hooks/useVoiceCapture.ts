@@ -13,7 +13,7 @@
  */
 
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { Audio } from 'expo-av';
+import { Audio, InterruptionModeIOS, InterruptionModeAndroid } from 'expo-av';
 import * as FileSystem from 'expo-file-system/legacy';
 import {
   extractPCMFromWAV,
@@ -157,6 +157,12 @@ export function useVoiceCapture(options: UseVoiceCaptureOptions = {}): UseVoiceC
       await Audio.setAudioModeAsync({
         allowsRecordingIOS: true,
         playsInSilentModeIOS: true,
+        // PlayAndRecord is required for simultaneous recording and playback
+        staysActiveInBackground: true, // Changed to true to prevent background interruption
+        interruptionModeIOS: InterruptionModeIOS.DoNotMix,
+        shouldDuckAndroid: true,
+        interruptionModeAndroid: InterruptionModeAndroid.DoNotMix,
+        playThroughEarpieceAndroid: false
       });
       log('✓ Audio mode configured');
     } catch (err) {
@@ -167,8 +173,8 @@ export function useVoiceCapture(options: UseVoiceCaptureOptions = {}): UseVoiceC
   /**
    * Process audio file and emit chunks
    */
-  const processAudioChunks = useCallback(async () => {
-    if (!recordingUriRef.current || isPaused) {
+  const processAudioChunks = useCallback(async (force: boolean = false) => {
+    if (!recordingUriRef.current || (isPaused && !force)) {
       return;
     }
 
@@ -195,12 +201,12 @@ export function useVoiceCapture(options: UseVoiceCaptureOptions = {}): UseVoiceC
       }
 
       // Calculate chunk size in bytes (300ms of PCM16LE mono at 16kHz)
-      const chunkSizeBytes = calculateChunkSize(chunkDurationMs);
+      const chunkSizeBytes = calculateChunkSize(chunkDurationMs, sampleRate);
       
       // Read available bytes (up to one chunk)
       const bytesToRead = Math.min(chunkSizeBytes, fileSize - startPosition);
       
-      if (bytesToRead < chunkSizeBytes / 2) {
+      if (!force && bytesToRead < chunkSizeBytes / 2) {
         // Wait for more data (at least half a chunk)
         return;
       }
@@ -352,8 +358,8 @@ export function useVoiceCapture(options: UseVoiceCaptureOptions = {}): UseVoiceC
       if (recordingRef.current) {
         await recordingRef.current.stopAndUnloadAsync();
         
-        // Process any remaining data
-        await processAudioChunks();
+        // Process any remaining data (force flush)
+        await processAudioChunks(true);
         
         log('✓ Recording stopped');
         log(`Total chunks: ${chunkCount}, Duration: ${duration}ms`);

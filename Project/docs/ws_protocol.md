@@ -81,6 +81,11 @@ Fields:
 }
 ```
 
+5) Interrupt (cancel response)
+```json
+{ "type": "interrupt" }
+```
+
 Backend -> Frontend
 
 1) Connected

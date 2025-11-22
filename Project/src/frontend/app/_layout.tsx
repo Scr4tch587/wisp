@@ -110,6 +110,7 @@ export default function RootLayout() {
       <Stack.Screen name="index" options={{ title: 'Wisp' }} />
       <Stack.Screen name="capture" options={{ title: 'Capture' }} />
       <Stack.Screen name="review" options={{ title: 'Review' }} />
+      <Stack.Screen name="test-voice" options={{ title: 'Voice Test' }} />
     </Stack>
   );
 }

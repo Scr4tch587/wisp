@@ -69,7 +69,7 @@ async def websocket_voice(websocket: WebSocket):
     }
     """
     await websocket.accept()
-    print("🔵 WebSocket connection accepted")
+    # print("🔵 WebSocket connection accepted")
     logger.info("WebSocket connection accepted")
 
     # Set user_id context for tool execution
@@ -77,28 +77,29 @@ async def websocket_voice(websocket: WebSocket):
     import uuid
     test_user_id = "00000000-0000-0000-0000-000000000001"  # Valid UUID for testing
     current_user_id_context.set(test_user_id)
-    print(f"🔵 Set user_id context: {test_user_id}")
+    # print(f"🔵 Set user_id context: {test_user_id}")
 
     session: RealtimeSession | None = None
 
     try:
-        print("🔵 Entering try block...")
+        # print("🔵 Entering try block...")
         # Create RealtimeRunner with wisp_agent
         # Using mini model for cost efficiency (85% cheaper than gpt-4o-realtime)
-        print(f"🔵 wisp_agent value: {wisp_agent}")
-        print("🔵 Creating RealtimeRunner with wisp_agent...")
+        # print(f"🔵 wisp_agent value: {wisp_agent}")
+        # print("🔵 Creating RealtimeRunner with wisp_agent...")
         runner = RealtimeRunner(wisp_agent)
-        print("✅ RealtimeRunner created")
+        # print("✅ RealtimeRunner created")
 
         # Configure model settings
         model_config: RealtimeModelConfig = {
             "model": "gpt-4o-mini-realtime-preview",
             "initial_model_settings": {
-                # Enable automatic voice activity detection
+                # Enable VAD with a generous silence duration to allow for pauses
                 "turn_detection": {
-                    "type": "semantic_vad",
-                    "interrupt_response": True,  # Allow user to interrupt
-                    "create_response": True,  # Auto-respond when user stops
+                    "type": "server_vad",
+                    "threshold": 0.5,
+                    "prefix_padding_ms": 300,
+                    "silence_duration_ms": 1200  # Wait 1.2s of silence before committing
                 },
                 # Audio format (matches what mobile should send)
                 "input_audio_format": "pcm16",
@@ -115,22 +116,22 @@ async def websocket_voice(websocket: WebSocket):
         }
 
         # Start the Realtime session
-        print("🔵 Starting RealtimeRunner session with OpenAI...")
-        print(f"🔵 Model config: {model_config}")
+        # print("🔵 Starting RealtimeRunner session with OpenAI...")
+        # print(f"🔵 Model config: {model_config}")
         async with await runner.run(model_config=model_config) as session:
-            print("✅ Realtime session started successfully!")
-
+            # print("✅ Realtime session started successfully!")
+            
             # Send success message to mobile
             # Generate a simple session ID
             import uuid
             session_id = str(uuid.uuid4())
-            print(f"📤 Sending connected message to mobile with session_id: {session_id}")
+            # print(f"📤 Sending connected message to mobile with session_id: {session_id}")
             await websocket.send_json({
                 "type": "connected",
                 "session_id": session_id,
                 "message": "Voice session ready"
             })
-            print(f"✅ Connected message sent successfully!")
+            # print(f"✅ Connected message sent successfully!")
             logger.info(f"Sent connected message with session_id: {session_id}")
 
             # Create two concurrent tasks:
@@ -140,42 +141,84 @@ async def websocket_voice(websocket: WebSocket):
             async def relay_mobile_to_session():
                 """Forward audio from mobile to OpenAI session."""
                 try:
-                    print("🎯 relay_mobile_to_session task started, waiting for messages...")
+                    # print("🎯 relay_mobile_to_session task started, waiting for messages...")
                     logger.info("🎯 relay_mobile_to_session task started, waiting for messages...")
                     while True:
                         # Receive message from mobile
-                        print("⏳ Waiting to receive message from mobile...")
-                        logger.info("⏳ Waiting to receive message from mobile...")
+                        # print("⏳ Waiting to receive message from mobile...")
+                        # logger.info("⏳ Waiting to receive message from mobile...")
                         data = await websocket.receive_json()
-                        print(f"✅ Received message from mobile: type={data.get('type')}, keys={list(data.keys())}")
-                        logger.info(f"✅ Received message from mobile: type={data.get('type')}, keys={list(data.keys())}")
+                        # print(f"✅ Received message from mobile: type={data.get('type')}, keys={list(data.keys())}")
+                        # logger.info(f"✅ Received message from mobile: type={data.get('type')}, keys={list(data.keys())}")
 
                         if data["type"] == "audio":
                             # Decode base64 audio and send to session
                             audio_bytes = base64.b64decode(data["data"])
-                            print(f"🎵 Sending {len(audio_bytes)} bytes of audio to OpenAI (seq: {data.get('seq')})")
-                            logger.info(f"Sending {len(audio_bytes)} bytes of audio to OpenAI")
+                            # print(f"🎵 Sending {len(audio_bytes)} bytes of audio to OpenAI (seq: {data.get('seq')})")
+                            # logger.info(f"Sending {len(audio_bytes)} bytes of audio to OpenAI")
                             await session.send_audio(audio_bytes)
-                            print(f"✅ Audio chunk {data.get('seq')} sent to OpenAI")
+                            # print(f"✅ Audio chunk {data.get('seq')} sent to OpenAI")
+
+                        elif data["type"] == "commit":
+                            print("✅ Mobile requested commit (PTT release)")
+                            logger.info("Mobile requested commit")
+                            # Manually trigger response generation
+                            # When turn_detection is None, we need to commit the buffer and request a response
+                            # The SDK might not expose create_response directly on the session wrapper
+                            # We can try sending a text message with empty content to trigger a turn, 
+                            # or use the underlying model access if available.
+                            
+                            # According to docs: "Send audio or text messages to the session using send_audio() or send_message()"
+                            # Sending a message usually triggers a response.
+                            # Let's try sending a "commit" signal via a hidden system message or just rely on the fact 
+                            # that we stopped sending audio.
+                            
+                            # Actually, for PTT with the Realtime API, we usually need to send `input_audio_buffer.commit` 
+                            # and `response.create`.
+                            # If the SDK doesn't expose these, we might need to access the underlying model.
+                            
+                            if hasattr(session, 'model') and hasattr(session.model, '_send_raw_message'):
+                                # Access underlying WebSocket model via _send_raw_message
+                                print("👉 Accessing underlying model to send commit/create via _send_raw_message...")
+                                try:
+                                    await session.model._send_raw_message({"type": "input_audio_buffer.commit"})
+                                    await session.model._send_raw_message({"type": "response.create"})
+                                except Exception as e:
+                                    # Ignore buffer empty errors, as it just means we committed too aggressively
+                                    if "input_audio_buffer_commit_empty" in str(e):
+                                        print("⚠️ Buffer empty on commit (ignoring)")
+                                    else:
+                                        print(f"❌ Error sending event: {e}")
+                            else:
+                                print("❌ Could not find underlying model to send commit/create")
+                                logger.error("Could not find underlying model to send commit/create")
+
+                        elif data["type"] == "interrupt":
+                            print("🛑 Mobile requested interrupt (cancel response)")
+                            logger.info("Mobile requested interrupt")
+                            # Cancel current response generation
+                            if hasattr(session, 'model') and hasattr(session.model, '_send_raw_message'):
+                                print("👉 Sending response.cancel to OpenAI...")
+                                await session.model._send_raw_message({"type": "response.cancel"})
+                            else:
+                                print("❌ Could not find underlying model to send response.cancel")
+
+                        elif data["type"] == "reset":
+                            print("🔄 Mobile requested reset")
+                            logger.info("Mobile requested reset")
+                            # TODO: Implement proper session reset if needed, 
+                            # for now we can just clear the context or restart the session
+                            # Ideally we would close and reopen, but for now let's just acknowledge
+                            # The client might need to reconnect to fully reset
+                            await websocket.send_json({"type": "reset_complete"})
 
                         elif data["type"] == "stop":
                             print(f"⏹️ Mobile requested stop (final_seq: {data.get('final_seq')})")
                             logger.info("Mobile requested stop")
-                            
-                            # Send 1 second of silence so VAD can detect speech end
-                            # 16kHz * 2 bytes per sample * 1.0 seconds = 32000 bytes
-                            import asyncio
-                            silence = b'\x00' * 32000
-                            print("🔇 Sending 1 second of silence to trigger VAD speech_stopped...")
-                            await session.send_audio(silence)
-                            print("✅ Silence sent")
-                            
-                            # Give VAD time to process and trigger speech_stopped
-                            await asyncio.sleep(0.5)
-                            print("✅ Waited 500ms for VAD processing...")
-                            
-                            # Keep this task alive to maintain the WebSocket connection
-                            await asyncio.sleep(float('inf'))
+                            # In PTT mode, 'stop' might just mean 'stop recording' but not 'commit'
+                            # If we want 'stop' to also commit, we can do that, but 'commit' is more explicit.
+                            # For backward compatibility or if client sends stop:
+                            pass
 
                 except WebSocketDisconnect:
                     logger.info("Mobile disconnected")
@@ -186,12 +229,17 @@ async def websocket_voice(websocket: WebSocket):
                 """Forward events from OpenAI session to mobile."""
                 try:
                     print("🔵 relay_session_to_mobile task started, listening for OpenAI events...")
+                    event_count = 0
                     async for event in session:
+                        event_count += 1
                         # Only log important events, not every raw model event
                         event_name = type(event).__name__
-                        if event_name != "RealtimeRawModelEvent":
-                            event_type = getattr(event, 'type', 'N/A')
+                        event_type = getattr(event, 'type', 'N/A')
+                        
+                        # Skip logging frequent audio events
+                        if event_name != "RealtimeRawModelEvent" and event_type != "audio":
                             print(f"📥 Event: {event_name} (type: {event_type})")
+                        
                         await handle_session_event(event, websocket)
                     print(f"⚠️ OpenAI session event stream ended (processed {event_count} events)")
 
@@ -251,7 +299,7 @@ async def handle_session_event(
                 "type": "audio",
                 "data": base64.b64encode(event.audio.data).decode()
             })
-            logger.debug(f"Sent audio chunk: {len(event.audio.data)} bytes")
+            # logger.debug(f"Sent audio chunk: {len(event.audio.data)} bytes")
 
         elif event.type == "audio_end":
             # Agent finished speaking
@@ -311,6 +359,12 @@ async def handle_session_event(
             logger.info(f"Agent ended: {event.agent.name}")
 
         elif event.type == "error":
+            # Check if it's the buffer empty error
+            error_msg = str(event.error) if event.error else ""
+            if "input_audio_buffer_commit_empty" in error_msg:
+                logger.warning(f"Ignored buffer empty error: {error_msg}")
+                return
+
             logger.error(f"Session error: {event.error}")
             await websocket.send_json({
                 "type": "error",
@@ -347,13 +401,15 @@ async def handle_session_event(
                 "input_audio_buffer.speech_stopped",
                 "input_audio_buffer.committed",
                 "conversation.item.created",
-                "response.created"
+                "response.created",
+                "response.audio_transcript.done"
             ]
             if event_type in important_events:
                 print(f"🔔 Raw OpenAI event: {event_type}")
             elif event_type == "unknown":
-                # Log unknown events to debug
-                print(f"⚠️ Unknown event type in: {raw_event_dict}")
+                # Log unknown events to debug, but skip empty ones
+                if raw_event_dict:
+                    print(f"⚠️ Unknown event type in: {raw_event_dict}")
 
             if raw_event_dict.get("type") == "conversation.item.input_audio_transcription.completed":
                 # User's speech was transcribed!
@@ -365,7 +421,9 @@ async def handle_session_event(
 
                 await websocket.send_json({
                     "type": "transcript",
-                    "text": transcript
+                    "text": transcript,
+                    "is_final": True,
+                    "role": "user"
                 })
                 print(f"✅ Transcript sent to mobile: '{transcript}'")
                 logger.info(f"Transcript: {transcript}")
@@ -392,6 +450,26 @@ async def handle_session_event(
                 await websocket.send_json({
                     "type": "agent_text",
                     "text": text
+                })
+            
+            elif raw_event_dict.get("type") == "response.audio_transcript.delta":
+                # Agent's audio transcript delta (streaming)
+                delta = raw_event_dict.get("delta", "")
+                await websocket.send_json({
+                    "type": "transcript_delta",
+                    "text": delta,
+                    "role": "agent"
+                })
+
+            elif raw_event_dict.get("type") == "response.audio_transcript.done":
+                # Agent's complete audio transcript (what it actually said)
+                transcript = raw_event_dict.get("transcript", "")
+                print(f"🤖 Agent said: '{transcript}'")
+                await websocket.send_json({
+                    "type": "transcript",
+                    "text": transcript,
+                    "is_final": True,
+                    "role": "agent"
                 })
 
         # Ignore frequent events to reduce noise

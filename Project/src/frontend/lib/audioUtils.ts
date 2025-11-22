@@ -6,6 +6,7 @@
  */
 
 import * as FileSystem from 'expo-file-system/legacy';
+import { Audio } from 'expo-av';
 
 /**
  * Read WAV file and extract PCM16LE audio data
@@ -112,13 +113,13 @@ export function chunkPCMData(base64PCM: string, chunkSizeBytes: number = 9600): 
 }
 
 /**
- * Calculate number of bytes for a given duration at 16kHz, 16-bit mono
+ * Calculate number of bytes for a given duration at specified sample rate (16-bit mono)
  * 
  * @param durationMs - Duration in milliseconds
+ * @param sampleRate - Sample rate in Hz (default: 16000)
  * @returns Number of bytes
  */
-export function calculateChunkSize(durationMs: number): number {
-  const sampleRate = 16000; // Hz
+export function calculateChunkSize(durationMs: number, sampleRate: number = 16000): number {
   const bytesPerSample = 2; // 16-bit = 2 bytes
   const samples = (sampleRate * durationMs) / 1000;
   return Math.floor(samples * bytesPerSample);
@@ -161,6 +162,118 @@ export function generateSilentChunk(durationMs: number): string {
   const byteCount = calculateChunkSize(durationMs);
   const silentData = new Uint8Array(byteCount).fill(0);
   return arrayBufferToBase64(silentData.buffer);
+}
+
+/**
+ * Create a WAV header for PCM data
+ * 
+ * @param dataLength - Length of the PCM data in bytes
+ * @param sampleRate - Sample rate in Hz (default: 24000)
+ * @param numChannels - Number of channels (default: 1)
+ * @param bitsPerSample - Bits per sample (default: 16)
+ * @returns Base64-encoded WAV header
+ */
+export function createWavHeader(
+  dataLength: number,
+  sampleRate: number = 24000,
+  numChannels: number = 1,
+  bitsPerSample: number = 16
+): string {
+  const header = new ArrayBuffer(44);
+  const view = new DataView(header);
+
+  // RIFF chunk descriptor
+  writeString(view, 0, 'RIFF');
+  view.setUint32(4, 36 + dataLength, true); // ChunkSize
+  writeString(view, 8, 'WAVE');
+
+  // fmt sub-chunk
+  writeString(view, 12, 'fmt ');
+  view.setUint32(16, 16, true); // SubChunk1Size (16 for PCM)
+  view.setUint16(20, 1, true); // AudioFormat (1 for PCM)
+  view.setUint16(22, numChannels, true); // NumChannels
+  view.setUint32(24, sampleRate, true); // SampleRate
+  view.setUint32(28, sampleRate * numChannels * (bitsPerSample / 8), true); // ByteRate
+  view.setUint16(32, numChannels * (bitsPerSample / 8), true); // BlockAlign
+  view.setUint16(34, bitsPerSample, true); // BitsPerSample
+
+  // data sub-chunk
+  writeString(view, 36, 'data');
+  view.setUint32(40, dataLength, true); // SubChunk2Size
+
+  return arrayBufferToBase64(header);
+}
+
+/**
+ * Play PCM16LE audio data by wrapping it in a WAV container
+ * Returns a promise that resolves when playback finishes
+ * 
+ * @param pcmBase64 - Base64-encoded PCM16LE data
+ * @param sampleRate - Sample rate in Hz (default: 24000)
+ */
+export async function playPCM16(pcmBase64: string, sampleRate: number = 24000): Promise<void> {
+  return new Promise(async (resolve, reject) => {
+    try {
+      const binaryData = atob(pcmBase64);
+      const dataLength = binaryData.length;
+      
+      const headerBase64 = createWavHeader(dataLength, sampleRate);
+      const headerBinary = atob(headerBase64);
+      const wavBase64 = btoa(headerBinary + binaryData);
+      
+      const fileUri = FileSystem.cacheDirectory + `temp_audio_${Date.now()}_${Math.random().toString(36).substring(7)}.wav`;
+      
+      await FileSystem.writeAsStringAsync(fileUri, wavBase64, {
+        encoding: 'base64',
+      });
+      
+      const { sound } = await Audio.Sound.createAsync(
+        { uri: fileUri },
+        { shouldPlay: true }
+      );
+      
+      sound.setOnPlaybackStatusUpdate(async (status) => {
+        if (status.isLoaded && status.didJustFinish) {
+          await sound.unloadAsync();
+          await FileSystem.deleteAsync(fileUri, { idempotent: true });
+          resolve();
+        }
+      });
+    } catch (error) {
+      console.error('Error playing PCM audio:', error);
+      reject(error);
+    }
+  });
+}
+
+/**
+ * Save PCM16LE audio data to a WAV file
+ * Returns the file URI
+ * 
+ * @param pcmBase64 - Base64-encoded PCM16LE data
+ * @param sampleRate - Sample rate in Hz (default: 24000)
+ */
+export async function savePcmToWav(pcmBase64: string, sampleRate: number = 24000): Promise<string> {
+  const binaryData = atob(pcmBase64);
+  const dataLength = binaryData.length;
+  
+  const headerBase64 = createWavHeader(dataLength, sampleRate);
+  const headerBinary = atob(headerBase64);
+  const wavBase64 = btoa(headerBinary + binaryData);
+  
+  const fileUri = FileSystem.cacheDirectory + `temp_audio_${Date.now()}_${Math.random().toString(36).substring(7)}.wav`;
+  
+  await FileSystem.writeAsStringAsync(fileUri, wavBase64, {
+    encoding: 'base64',
+  });
+  
+  return fileUri;
+}
+
+function writeString(view: DataView, offset: number, string: string) {
+  for (let i = 0; i < string.length; i++) {
+    view.setUint8(offset + i, string.charCodeAt(i));
+  }
 }
 
 // ============================================================================

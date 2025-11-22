@@ -48,7 +48,19 @@ export interface PingMessage {
   type: 'ping';
 }
 
-export type ClientMessage = AuthMessage | AudioMessage | StopMessage | RefineMessage | PingMessage;
+export interface CommitMessage {
+  type: 'commit';
+}
+
+export interface ResetMessage {
+  type: 'reset';
+}
+
+export interface InterruptMessage {
+  type: 'interrupt';
+}
+
+export type ClientMessage = AuthMessage | AudioMessage | StopMessage | RefineMessage | PingMessage | CommitMessage | ResetMessage | InterruptMessage;
 
 /**
  * Server → Client Messages
@@ -65,6 +77,12 @@ export interface TranscriptMessage {
   is_final: boolean;
   confidence?: number;
   seq?: number;
+  role?: 'user' | 'agent';
+}
+
+export interface AudioMessage {
+  type: 'audio';
+  data: string; // base64-encoded PCM16 audio
 }
 
 export interface WispCreatedMessage {
@@ -95,7 +113,11 @@ export interface AckMessage {
   [key: string]: any;
 }
 
-export type ServerMessage = ConnectedMessage | TranscriptMessage | WispCreatedMessage | ErrorMessage | AckMessage;
+export interface AudioEndMessage {
+  type: 'audio_end';
+}
+
+export type ServerMessage = ConnectedMessage | TranscriptMessage | AudioMessage | AudioEndMessage | WispCreatedMessage | ErrorMessage | AckMessage;
 
 // ============================================================================
 // WebSocket Client Configuration
@@ -162,7 +184,9 @@ export class WebSocketClient {
   private errorHandlers: Array<(error: any) => void> = [];
   private disconnectedHandlers: Array<() => void> = [];
   private transcriptHandlers: Array<(transcript: TranscriptMessage) => void> = [];
+  private audioHandlers: Array<(audio: AudioMessage) => void> = [];
   private wispCreatedHandlers: Array<(wisp: WispCreatedMessage['wisp']) => void> = [];
+  private audioEndHandlers: Array<() => void> = [];
 
   constructor(config?: WebSocketClientConfig) {
     this.config = {
@@ -274,6 +298,36 @@ export class WebSocketClient {
   }
 
   /**
+   * Send commit message to trigger response generation (PTT release)
+   */
+  public sendCommit(): void {
+    this.sendJSON({ type: 'commit' } as CommitMessage);
+  }
+
+  /**
+   * Clear the message queue
+   */
+  public clearQueue(): void {
+    this.messageQueue = [];
+    this.log('Message queue cleared');
+  }
+
+  /**
+   * Send reset message to clear context
+   */
+  public sendReset(): void {
+    this.clearQueue(); // Clear pending messages
+    this.sendJSON({ type: 'reset' } as ResetMessage);
+  }
+
+  /**
+   * Send interrupt message to cancel current response
+   */
+  public sendInterrupt(): void {
+    this.sendJSON({ type: 'interrupt' } as InterruptMessage);
+  }
+
+  /**
    * Send queued messages
    */
   private sendQueuedMessages(): void {
@@ -327,10 +381,24 @@ export class WebSocketClient {
   }
 
   /**
+   * Register callback for audio data
+   */
+  public onAudio(callback: (audio: AudioMessage) => void): void {
+    this.audioHandlers.push(callback);
+  }
+
+  /**
    * Register callback for wisp creation
    */
   public onWispCreated(callback: (wisp: WispCreatedMessage['wisp']) => void): void {
     this.wispCreatedHandlers.push(callback);
+  }
+
+  /**
+   * Register handler for audio end events
+   */
+  public onAudioEnd(handler: () => void): void {
+    this.audioEndHandlers.push(handler);
   }
 
   // ============================================================================
@@ -456,6 +524,16 @@ export class WebSocketClient {
           }
         });
         break;
+
+      case 'audio':
+        this.audioHandlers.forEach(handler => {
+          try {
+            handler(data as AudioMessage);
+          } catch (err) {
+            this.log('Error in audio handler:', err);
+          }
+        });
+        break;
       
       case 'wisp_created':
         this.wispCreatedHandlers.forEach(handler => {
@@ -473,6 +551,16 @@ export class WebSocketClient {
             handler(data as ErrorMessage);
           } catch (err) {
             this.log('Error in error handler:', err);
+          }
+        });
+        break;
+
+      case 'audio_end':
+        this.audioEndHandlers.forEach(handler => {
+          try {
+            handler();
+          } catch (err) {
+            this.log('Error in audio_end handler:', err);
           }
         });
         break;

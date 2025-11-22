@@ -7,18 +7,57 @@
 
 import { View, Text, Pressable, ScrollView, Platform } from 'react-native';
 import { useState, useRef, useEffect } from 'react';
+import { Audio } from 'expo-av';
 import { useVoiceCapture, type AudioChunk } from '../hooks/useVoiceCapture';
 import { WebSocketClient } from '../lib/websocket';
 import { calculateExpectedChunks } from '../lib/audioUtils';
+import { GaplessPlayer } from '../lib/GaplessPlayer';
 
 export default function VoiceCaptureTestScreen() {
+  // Configure Audio Mode for playback
+  useEffect(() => {
+    async function configureAudio() {
+      try {
+        await Audio.setAudioModeAsync({
+          allowsRecordingIOS: true,
+          playsInSilentModeIOS: true,
+          staysActiveInBackground: true,
+          shouldDuckAndroid: true,
+          playThroughEarpieceAndroid: false,
+        });
+        console.log('✅ Audio mode configured for playback');
+      } catch (e) {
+        console.warn('❌ Failed to configure audio mode:', e);
+      }
+    }
+    configureAudio();
+  }, []);
+
   const [chunks, setChunks] = useState<AudioChunk[]>([]);
   const [wsConnected, setWsConnected] = useState(false);
   
   // Initialize WebSocket client inside component with useRef
-  const wsClient = useRef(new WebSocketClient({
-    enableLogging: true,
-  })).current;
+  const wsClientRef = useRef<WebSocketClient | null>(null);
+  if (!wsClientRef.current) {
+    wsClientRef.current = new WebSocketClient({
+      enableLogging: true,
+    });
+  }
+  const wsClient = wsClientRef.current;
+
+  // Initialize GaplessPlayer
+  const playerRef = useRef<GaplessPlayer | null>(null);
+  if (!playerRef.current) {
+    // Use batch size 3 (~1 second) for balance between latency and stability
+    playerRef.current = new GaplessPlayer(24000, 3, (msg) => {
+        if (typeof addLog === 'function') {
+            addLog(msg);
+        } else {
+            console.log(`[GaplessPlayer Pre-Init] ${msg}`);
+        }
+    });
+  }
+  const player = playerRef.current;
   
   // Cleanup on unmount
   useEffect(() => {
@@ -26,21 +65,35 @@ export default function VoiceCaptureTestScreen() {
       if (wsClient.isConnected()) {
         wsClient.close();
       }
+      player.reset();
     };
   }, []);
-  const [transcript, setTranscript] = useState('');
+  const [transcript, setTranscript] = useState<Array<{role: 'user' | 'agent', text: string, isFinal?: boolean}>>([]);
+  const [wisp, setWisp] = useState<any>(null);
   const [logs, setLogs] = useState<string[]>([]);
-
+  
   // Add log message
   const addLog = (message: string) => {
     const timestamp = new Date().toLocaleTimeString();
     setLogs(prev => [`[${timestamp}] ${message}`, ...prev].slice(0, 50));
-    console.log('[VoiceCaptureTest]', message);
+    
+    // Log to terminal (using warn for visibility), but filter out high-frequency audio chunk logs
+    if (!message.includes('Chunk') && !message.includes('Received audio chunk')) {
+        console.warn(`📱 [APP] ${message}`);
+    }
   };
+
+  // Debug transcript state
+  useEffect(() => {
+    if (transcript.length > 0) {
+        const lastMsg = transcript[transcript.length - 1];
+        console.warn(`📜 [TRANSCRIPT] ${lastMsg.role}: ${lastMsg.text.substring(0, 100)}${lastMsg.text.length > 100 ? '...' : ''} (Final: ${lastMsg.isFinal})`);
+    }
+  }, [transcript]);
 
   // Voice capture hook
   const voice = useVoiceCapture({
-    sampleRate: 16000,
+    sampleRate: 24000, // OpenAI Realtime API expects 24kHz
     chunkDurationMs: 300,
     debug: true,
     onChunk: (chunk) => {
@@ -79,10 +132,64 @@ export default function VoiceCaptureTestScreen() {
         setWsConnected(false);
       });
 
+      // Handle streaming transcripts
+      wsClient.onMessage((msg) => {
+        if (msg.type === 'transcript_delta') {
+            setTranscript(prev => {
+                const last = prev[prev.length - 1];
+                const role = msg.role || 'user';
+                
+                // If last message is from same role and not final, append
+                if (last && last.role === role && !last.isFinal) {
+                    return [...prev.slice(0, -1), { ...last, text: last.text + msg.text }];
+                }
+                // Otherwise add new
+                return [...prev, { role: role, text: msg.text, isFinal: false }];
+            });
+        }
+      });
+
       wsClient.onTranscript((msg) => {
         addLog(`📝 Transcript: "${msg.text}" (final: ${msg.is_final})`);
-        setTranscript(msg.text);
+        if (msg.is_final) {
+            setTranscript(prev => {
+                const last = prev[prev.length - 1];
+                const role = msg.role || 'user';
+                
+                // If we have a pending message from this role, replace it with the final one
+                if (last && last.role === role && !last.isFinal) {
+                     return [...prev.slice(0, -1), { role: role, text: msg.text, isFinal: true }];
+                }
+                return [...prev, { role: role, text: msg.text, isFinal: true }];
+            });
+        }
       });
+
+      // Debug: Log transcript state changes
+      // useEffect(() => {
+      //   console.log('Transcript State Updated:', transcript);
+      // }, [transcript]);
+      
+      wsClient.onWispCreated((newWisp) => {
+        const title = newWisp.parsed_versions?.[0]?.title || 'Untitled';
+        addLog(`✨ Wisp Created/Updated: ${title}`);
+        setWisp(newWisp);
+      });
+
+      wsClient.onAudio((msg) => {
+        addLog(`🔊 Received audio chunk: ${msg.data.length} bytes`);
+        player.addChunk(msg.data);
+      });
+
+      // Check if method exists (handles Fast Refresh edge cases where instance is stale)
+      if (typeof wsClient.onAudioEnd === 'function') {
+        wsClient.onAudioEnd(() => {
+          addLog('🔊 Audio stream ended, flushing player');
+          player.flush();
+        });
+      } else {
+        console.warn('wsClient.onAudioEnd is undefined. A full app reload may be required.');
+      }
 
       wsClient.onError((error) => {
         addLog(`❌ WS Error: ${error.message || JSON.stringify(error)}`);
@@ -103,37 +210,62 @@ export default function VoiceCaptureTestScreen() {
 
   // Recording controls
   const handleStart = async () => {
-    setChunks([]);
-    setTranscript('');
-    addLog('🎤 Starting recording...');
+    addLog('🎤 Starting Recording...');
+    
+    // Only reset state if we're starting a fresh session (not connected)
+    if (!wsClient.isConnected()) {
+        setChunks([]);
+        setTranscript([]);
+        setWisp(null);
+        player.reset();
+        await connectWebSocket();
+    } else {
+        // If already connected, just clear the chunks for the new utterance
+        setChunks([]);
+    }
+
     await voice.start();
-    addLog('✓ Recording started');
   };
 
   const handleStop = async () => {
-    addLog('⏹️ Stopping recording...');
-    await voice.stop();
+    addLog('🛑 Stopping Recording...');
     
-    // Send stop message to WebSocket
-    if (wsConnected && wsClient.isConnected()) {
-      wsClient.sendJSON({
-        type: 'stop',
-        final_seq: voice.chunkCount,
-      });
-      addLog(`→ Sent stop message (final_seq: ${voice.chunkCount})`);
+    if (voice.isRecording) {
+        await voice.stop();
     }
     
-    const expected = calculateExpectedChunks(voice.duration, 300);
-    addLog(`✓ Recording stopped: ${voice.chunkCount} chunks, ${voice.duration}ms`);
-    addLog(`  Expected: ~${expected} chunks`);
+    // In VAD mode, "Stop" means "Stop Listening" (mute mic)
+    // We do NOT disconnect, so the agent can finish speaking.
+    // The user can manually "End Session" if they want to disconnect.
+    addLog('✓ Recording Stopped (Session Active)');
   };
 
   const handleReset = () => {
+    addLog('🔄 Resetting local state...');
     voice.reset();
     setChunks([]);
-    setTranscript('');
+    setTranscript([]);
+    setWisp(null);
     setLogs([]);
-    addLog('Reset complete');
+    player.reset();
+  };
+
+  const handleResetContext = () => {
+    addLog('🔄 Resetting context...');
+    if (wsConnected && wsClient.isConnected()) {
+      wsClient.sendReset();
+    }
+    handleReset();
+  };
+
+  const handleEndSession = async () => {
+    addLog('🛑 Ending session...');
+    if (voice.isRecording) {
+      await voice.stop();
+    }
+    disconnectWebSocket();
+    handleReset();
+    addLog('✓ Session ended');
   };
 
   // Calculate stats
@@ -190,62 +322,81 @@ export default function VoiceCaptureTestScreen() {
           </View>
         </View>
 
-        {/* Recording Controls */}
+        {/* PTT Controls */}
         <View className="bg-gray-100 p-4 rounded-lg mb-4">
-          <Text className="font-semibold text-gray-900 mb-2">Recording</Text>
+          <Text className="font-semibold text-gray-900 mb-2">Session Control</Text>
           
-          <View className="flex-row gap-2 mb-3">
-            {!voice.isRecording ? (
-              <Pressable
-                onPress={handleStart}
-                disabled={voice.isRecording}
-                className="bg-green-600 px-4 py-2 rounded active:opacity-80 disabled:opacity-50"
-              >
-                <Text className="text-white font-medium">Start</Text>
-              </Pressable>
-            ) : (
-              <>
-                <Pressable
-                  onPress={handleStop}
-                  className="bg-red-600 px-4 py-2 rounded active:opacity-80"
-                >
-                  <Text className="text-white font-medium">Stop</Text>
-                </Pressable>
-                
-                {!voice.isPaused ? (
-                  <Pressable
-                    onPress={voice.pause}
-                    className="bg-yellow-600 px-4 py-2 rounded active:opacity-80"
-                  >
-                    <Text className="text-white font-medium">Pause</Text>
-                  </Pressable>
-                ) : (
-                  <Pressable
-                    onPress={voice.resume}
-                    className="bg-blue-600 px-4 py-2 rounded active:opacity-80"
-                  >
-                    <Text className="text-white font-medium">Resume</Text>
-                  </Pressable>
-                )}
-              </>
-            )}
-            
+          <View className="items-center justify-center py-4">
             <Pressable
-              onPress={handleReset}
-              disabled={voice.isRecording}
-              className="bg-gray-600 px-4 py-2 rounded active:opacity-80 disabled:opacity-50"
+              onPress={voice.isRecording ? handleStop : handleStart}
+              disabled={!wsConnected}
+              className={`w-32 h-32 rounded-full items-center justify-center border-4 ${
+                voice.isRecording 
+                  ? 'bg-red-500 border-red-600' 
+                  : wsConnected 
+                    ? 'bg-blue-500 border-blue-600' 
+                    : 'bg-gray-400 border-gray-500'
+              }`}
+              style={({ pressed }) => ({
+                transform: [{ scale: pressed ? 0.95 : 1 }]
+              })}
             >
-              <Text className="text-white font-medium">Reset</Text>
+              <Text className="text-white font-bold text-lg text-center">
+                {voice.isRecording ? 'STOP\nSESSION' : 'START\nSESSION'}
+              </Text>
             </Pressable>
           </View>
 
-          <View className="flex-row items-center">
-            <View className={`w-3 h-3 rounded-full mr-2 ${voice.isRecording ? 'bg-red-500 animate-pulse' : 'bg-gray-400'}`} />
+          <View className="flex-row justify-between mt-4">
+             <Pressable
+              onPress={handleResetContext}
+              className="bg-gray-600 px-4 py-2 rounded active:opacity-80 flex-1 mr-2"
+            >
+              <Text className="text-white font-medium text-center">Reset Context</Text>
+            </Pressable>
+            
+            <Pressable
+              onPress={handleEndSession}
+              className="bg-red-800 px-4 py-2 rounded active:opacity-80 flex-1 ml-2"
+            >
+              <Text className="text-white font-medium text-center">End Session</Text>
+            </Pressable>
+          </View>
+
+          <View className="flex-row items-center mt-4 justify-center">
+            <View className={`w-3 h-3 rounded-full mr-2 ${voice.isRecording ? 'bg-red-500' : 'bg-gray-400'}`} />
             <Text className="text-sm text-gray-700">
-              {voice.isRecording ? (voice.isPaused ? 'Paused' : 'Recording...') : 'Ready'}
+              {voice.isRecording ? 'Listening (Auto-Detect)...' : 'Ready'}
             </Text>
           </View>
         </View>
+
+        {/* Wisp Preview */}
+        {wisp && (
+            <View className="bg-purple-50 p-4 rounded-lg mb-4 border border-purple-200">
+                <Text className="font-semibold text-purple-900 mb-2">Live Wisp Preview</Text>
+                <View className="bg-white p-3 rounded border border-purple-100">
+                    {(() => {
+                        // Extract primary version (first one)
+                        const primaryVersion = wisp.parsed_versions?.[0] || {};
+                        return (
+                            <>
+                                <Text className="font-bold text-lg text-gray-900">{primaryVersion.title || 'Untitled Wisp'}</Text>
+                                <Text className="text-sm text-gray-600 mt-1">{primaryVersion.description || 'No description'}</Text>
+                                <View className="flex-row mt-2 gap-2">
+                                    <View className="bg-gray-100 px-2 py-1 rounded">
+                                        <Text className="text-xs text-gray-600">Priority: {primaryVersion.priority || 'medium'}</Text>
+                                    </View>
+                                    <View className="bg-gray-100 px-2 py-1 rounded">
+                                        <Text className="text-xs text-gray-600">Confidence: {primaryVersion.confidence ? Math.round(primaryVersion.confidence * 100) : 0}%</Text>
+                                    </View>
+                                </View>
+                            </>
+                        );
+                    })()}
+                </View>
+            </View>
+        )}
 
         {/* Stats */}
         <View className="bg-gray-100 p-4 rounded-lg mb-4">
@@ -267,12 +418,23 @@ export default function VoiceCaptureTestScreen() {
         </View>
 
         {/* Transcript */}
-        {transcript && (
-          <View className="bg-blue-50 p-4 rounded-lg mb-4 border border-blue-200">
-            <Text className="font-semibold text-blue-900 mb-2">Transcript</Text>
-            <Text className="text-sm text-blue-800">{transcript}</Text>
-          </View>
-        )}
+        <View className="bg-blue-50 p-4 rounded-lg mb-4 border border-blue-200 max-h-64">
+            <Text className="font-semibold text-blue-900 mb-2">Transcript ({transcript.length} items)</Text>
+            {transcript.length > 0 ? (
+                <ScrollView>
+                    {transcript.map((msg, idx) => (
+                        <View key={idx} className={`mb-2 ${msg.role === 'user' ? 'items-end' : 'items-start'}`}>
+                            <View className={`p-2 rounded-lg ${msg.role === 'user' ? 'bg-blue-200' : 'bg-white border border-gray-200'}`}>
+                                <Text className="text-xs font-bold text-gray-600 mb-1">{msg.role === 'user' ? 'You' : 'Wisp'}</Text>
+                                <Text className="text-sm text-gray-800">{msg.text}</Text>
+                            </View>
+                        </View>
+                    ))}
+                </ScrollView>
+            ) : (
+                <Text className="text-sm text-gray-500 italic">Waiting for speech...</Text>
+            )}
+        </View>
 
         {/* Error */}
         {voice.error && (

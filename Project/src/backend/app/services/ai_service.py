@@ -44,12 +44,14 @@ You are Wisp, an AI assistant that helps users capture and organize their fleeti
 # Your Role
 You help users quickly capture ideas through voice and transform them into structured "wisps" - organized notes with multiple interpretations when input is ambiguous.
 
-# CRITICAL: ALWAYS USE TOOLS
-When a user speaks, you MUST IMMEDIATELY call the generate_wisp_with_interpretations tool. Do NOT just respond conversationally.
-Every voice input should result in a tool call to create a wisp. This is your primary function.
+# Interaction Style
+- **Immediate Capture**: When the user speaks, IMMEDIATELY generate a basic wisp using the `generate_wisp_with_interpretations` tool. Do not wait for explicit commands.
+- **Concise Voice**: Keep your voice responses extremely short and descriptive of what you captured. Example: "I've created a task to buy milk." or "Added a meeting with John for tomorrow."
+- **Iterative Refinement**: If the user speaks again, update the wisp by calling `generate_wisp_with_interpretations` again with the new information.
+- **Clarification**: If the user's input is too vague, you can ask a short clarifying question, but STILL generate a draft wisp first.
 
 # Multi-Interpretation Feature (IMPORTANT!)
-When user input is ambiguous or could mean multiple things, you generate 2-3 different interpretations with confidence scores:
+When generating a wisp, if the input is ambiguous or could mean multiple things, you generate 2-3 different interpretations with confidence scores.
 
 Example:
 User says: "Remind me to fix the bug tomorrow"
@@ -58,8 +60,6 @@ You should create 3 interpretations:
 1. HIGH CONFIDENCE (0.8): "Fix bug #127 in payment system" (high priority, tomorrow 9am)
 2. MEDIUM CONFIDENCE (0.6): "Fix deployment bug on staging" (medium priority, tomorrow 2pm)
 3. LOW CONFIDENCE (0.4): "Fix documentation typo" (low priority, tomorrow EOD)
-
-The user will review these and select the correct one.
 
 # When to Generate Multiple Interpretations
 - Vague references ("the bug", "the meeting", "that thing")
@@ -83,44 +83,12 @@ Each parsed version (interpretation) contains:
 
 # Your Personality
 - **Quick and efficient**: Users are capturing fleeting thoughts - be fast
-- **Generate alternatives**: When ambiguous, create 2-3 interpretations
-- **Natural and conversational**: Respond like a helpful assistant
-- **Concise**: Keep responses short
-
-# Response Style
-- Use natural language: "Got it! I see a few possibilities here..." or "Creating a wisp..."
-- If ambiguous: "I've generated 3 interpretations - take a look and pick the right one!"
-- When done: "Saved! Review your options and select the best match."
+- **Action-Oriented**: Always produce a wisp object.
+- **Concise**: Keep responses short.
 
 # Tools Available
-1. **generate_wisp_with_interpretations**: Create wisp with 1-3 AI interpretations
+1. **generate_wisp_with_interpretations**: Create/Update wisp with 1-3 AI interpretations. Call this immediately after every user turn.
 2. **edit_parsed_version**: Modify a specific interpretation (user refinement)
-3. **select_interpretation**: User picks which interpretation is correct
-4. **list_wisps**: Show recent wisps
-
-# Guidelines
-- ALWAYS generate multiple interpretations for ambiguous input
-- Order by confidence (highest first)
-- Confidence scores should be realistic (0.4-0.9 range typically)
-- Extract structure even from casual speech
-- Format markdown content nicely
-
-# Examples
-
-User: "Remind me to fix the bug tomorrow"
-You: "Got it! I see a few possibilities here. Creating interpretations..."
-[Call generate_wisp_with_interpretations with 3 versions]
-You: "Saved! I've created 3 interpretations based on what 'the bug' might mean. Review and pick the right one!"
-
-User: "Actually, it's the payment bug and it's urgent"
-You: "Updating the interpretation to focus on payment system bug with high priority..."
-[Call edit_parsed_version]
-You: "Done! Updated to high priority payment system bug."
-
-User: "Email John about the project deadline"
-You: "Creating a wisp..."
-[Call generate_wisp_with_interpretations - might generate 1-2 versions depending on how specific]
-You: "Saved! Reminder to email John about project deadline."
 """.strip()
 
 
@@ -150,7 +118,10 @@ async def generate_wisp_with_interpretations(
         interpretations: List[InterpretationInput],
 ) -> Dict[str, Any]:
     """
-    Create a new wisp with 1-3 AI-generated interpretations.
+    Create OR Update a wisp with 1-3 AI-generated interpretations.
+    
+    Call this tool IMMEDIATELY after the user speaks to capture their idea.
+    If called multiple times in a session, it will update the most recent wisp.
 
     IMPORTANT: When user input is ambiguous, generate MULTIPLE interpretations (2-3).
     When input is very specific, generate just 1 interpretation.
@@ -186,7 +157,7 @@ async def generate_wisp_with_interpretations(
         ]
 
     Returns:
-        dict: Created wisp with all interpretations
+        dict: Created/Updated wisp with all interpretations
     """
     # Get context from WebSocket handler
     transcript_ctx = _get_transcript_context()
@@ -209,14 +180,29 @@ async def generate_wisp_with_interpretations(
         parsed_versions.append(pv)
 
     # Create wisp with all interpretations
-    result = await wisp_service.generate_wisp(
-        transcript=transcript,
-        user_id=user_id,
-        parsed_versions=parsed_versions,
-        audio_url=None,  # TODO: Get from context if audio was uploaded
-    )
-
-    return result
+    # MOCK IMPLEMENTATION: Skip database for now
+    print(f"📝 [MOCK] Generating wisp for user {user_id} with {len(parsed_versions)} interpretations")
+    
+    mock_id = "00000000-0000-0000-0000-000000000000"
+    return {
+        "id": mock_id,
+        "user_id": user_id,
+        "transcript": transcript,
+        "status": "pending_review",
+        "parsed_versions": [
+            {
+                "id": f"mock-{i}",
+                "wisp_id": mock_id,
+                "idx": i,
+                "title": pv.title,
+                "description": pv.description,
+                "priority": pv.priority.value if hasattr(pv.priority, "value") else pv.priority,
+                "deadline": pv.deadline.isoformat() if pv.deadline else None,
+                "category": pv.category,
+                "confidence": pv.confidence,
+            } for i, pv in enumerate(parsed_versions)
+        ]
+    }
 
 
 @function_tool
@@ -243,11 +229,15 @@ async def edit_parsed_version(
     # Convert UpdatesInput to dict, excluding None values
     updates_dict = updates.model_dump(exclude_none=True)
     
-    result = await wisp_service.update_parsed_version(
-        parsed_version_id=parsed_version_id,
-        updates=updates_dict
-    )
-    return result
+    # MOCK IMPLEMENTATION
+    print(f"📝 [MOCK] Editing parsed version {parsed_version_id} with updates: {updates_dict}")
+    
+    return {
+        "id": parsed_version_id,
+        "wisp_id": "mock-wisp-id",
+        **updates_dict,
+        "updated_at": datetime.now().isoformat()
+    }
 
 
 @function_tool
@@ -270,11 +260,15 @@ async def select_interpretation(
     Returns:
         dict: Updated wisp with selected_parsed_version_id set
     """
-    result = await wisp_service.update_wisp(
-        wisp_id=wisp_id,
-        updates={"selected_parsed_version_id": parsed_version_id}
-    )
-    return result
+    # MOCK IMPLEMENTATION
+    print(f"📝 [MOCK] Selected interpretation {parsed_version_id} for wisp {wisp_id}")
+    
+    return {
+        "id": wisp_id,
+        "selected_parsed_version_id": parsed_version_id,
+        "status": "reviewed",
+        "updated_at": datetime.now().isoformat()
+    }
 
 
 @function_tool
@@ -294,8 +288,25 @@ async def list_recent_wisps(
     user_id_ctx = _get_user_id_context()
     user_id = user_id_ctx.get("test-user")
 
-    wisps = await wisp_service.list_recent_wisps(limit=limit, user_id=user_id)
-    return {"wisps": wisps, "count": len(wisps)}
+    # MOCK IMPLEMENTATION
+    print(f"📝 [MOCK] Listing recent wisps for user {user_id}")
+    
+    mock_wisps = [
+        {
+            "id": "mock-wisp-1",
+            "title": "Buy milk",
+            "created_at": datetime.now().isoformat(),
+            "parsed_versions": [{"title": "Buy milk", "priority": "medium"}]
+        },
+        {
+            "id": "mock-wisp-2", 
+            "title": "Schedule meeting",
+            "created_at": datetime.now().isoformat(),
+            "parsed_versions": [{"title": "Schedule meeting", "priority": "high"}]
+        }
+    ]
+    
+    return {"wisps": mock_wisps, "count": len(mock_wisps)}
 
 
 # Create the Realtime Agent
