@@ -1,6 +1,13 @@
-// API client for Wisp backend
+import Constants from 'expo-constants';
+import { Platform } from 'react-native';
 
-const API_BASE_URL = 'http://localhost:8000/api/v1';
+const getApiBaseUrl = () => {
+  return 'https://rodrigo-clerklike-shudderingly.ngrok-free.dev/api/v1';
+};
+
+export const API_BASE_URL = getApiBaseUrl();
+console.log('API Base URL:', API_BASE_URL);
+console.log('Expo Config Host URI:', Constants.expoConfig?.hostUri);
 
 export type WispParsedVersion = {
   id: string;

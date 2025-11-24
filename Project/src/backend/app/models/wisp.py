@@ -52,9 +52,10 @@ class Category(str, Enum):
 
 
 class WispStatus(str, Enum):
-    PENDING = "pending"
-    IN_PROGRESS = "in_progress"
-    DONE = "done"
+    PENDING_REVIEW = "pending_review"
+    REVIEWED = "reviewed"
+    SENT_TO_NOTION = "sent_to_notion"
+    FAILED = "failed"
 
 
 # ============================================================================
@@ -130,7 +131,7 @@ class WispResponse(BaseModel):
     id: str
     user_id: str
     transcript: Optional[str] = None  # Original voice transcript
-    status: WispStatus = WispStatus.PENDING
+    status: WispStatus = WispStatus.PENDING_REVIEW
     selected_parsed_version_id: Optional[str] = None  # ID of chosen interpretation
     audio_url: Optional[str] = None  # Link to audio file (S3/Supabase storage)
     notion_page_id: Optional[str] = None  # If sent to Notion, the page ID

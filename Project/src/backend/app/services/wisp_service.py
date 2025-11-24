@@ -5,6 +5,9 @@ from app.models.wisp import WispParsedVersionCreate, WispResponse, WispStatus
 from fastapi import HTTPException
 from supabase import create_client, Client
 from app.core.config import settings
+import logging
+
+logger = logging.getLogger(__name__)
 
 class WispService:
     """
@@ -105,67 +108,65 @@ class WispService:
                 "updated_at": "ISO timestamp"
             }
         """
-        wisp_id = str(uuid.uuid4())
-        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
-
-        # Create base wisp record
-        wisp_data = {
-            "id": wisp_id,
-            "user_id": user_id,
-            "transcript": transcript,
-            "status": "pending",
-            "selected_parsed_version_id": None,
-            "audio_url": audio_url,
-            "notion_page_id": None,
-            "created_at": now,
-            "updated_at": now,
-        }
-
-        # Build parsed versions payload (if any)
-        parsed_versions_data = []
-        for idx, pv in enumerate(parsed_versions or []):
-            pv_id = str(uuid.uuid4())
-            parsed_version_data = {
-                "id": pv_id,
-                "wisp_id": wisp_id,
-                "idx": idx,
-                "title": pv.title,
-                "description": pv.description,
-                "priority": pv.priority.value if hasattr(pv.priority, "value") else pv.priority,
-                "deadline": pv.deadline.isoformat() if pv.deadline else None,
-                "category": pv.category,
-                "confidence": float(pv.confidence) if pv.confidence is not None else None,
-                "created_at": now,
-            }
-            parsed_versions_data.append(parsed_version_data)
-
-        # Get authenticated client for RLS-enabled operations
-        client = self._get_supabase_client(access_token)
-
-        # Insert into Supabase (simple sequential approach)
+        logger.info(f"Generating wisp for user {user_id}")
         try:
+            # 1. Create the Wisp record
+            wisp_data = {
+                "user_id": user_id,
+                "transcript": transcript,
+                "status": "pending_review",  # Initial status
+                "audio_url": audio_url,
+                "created_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                "updated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            }
+            
+            client = self._get_supabase_client(access_token)
+            
+            logger.debug(f"Inserting wisp data: {wisp_data}")
             wisp_result = client.table("wisps").insert(wisp_data).execute()
-            if getattr(wisp_result, "error", None):
-                raise Exception(wisp_result.error)
+            
+            if not wisp_result.data:
+                logger.error("Failed to create wisp: No data returned from Supabase")
+                raise HTTPException(status_code=500, detail="Failed to create wisp record")
+                
+            wisp_id = wisp_result.data[0]["id"]
+            logger.info(f"Created wisp record: {wisp_id}")
 
-            pv_result_data = []
-            if parsed_versions_data:
-                pv_result = client.table("wisp_parsed_versions").insert(parsed_versions_data).execute()
-                if getattr(pv_result, "error", None):
-                    # cleanup created wisp on failure
-                    try:
-                        client.table("wisps").delete().eq("id", wisp_id).execute()
-                    except Exception:
-                        pass
-                    raise Exception(pv_result.error)
-                pv_result_data = pv_result.data if getattr(pv_result, "data", None) is not None else []
+            # 2. Create Parsed Versions
+            pv_data_list = []
+            for idx, pv in enumerate(parsed_versions):
+                pv_dict = pv.model_dump()
+                pv_dict["wisp_id"] = wisp_id
+                pv_dict["idx"] = idx
+                pv_dict["created_at"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
+                # Convert enum to string for DB
+                if "priority" in pv_dict and pv_dict["priority"]:
+                    pv_dict["priority"] = pv_dict["priority"].value
+                
+                # Convert datetime objects to ISO strings for JSON serialization
+                if "deadline" in pv_dict and pv_dict["deadline"]:
+                    if isinstance(pv_dict["deadline"], datetime.datetime):
+                        pv_dict["deadline"] = pv_dict["deadline"].isoformat()
 
-            created = wisp_result.data[0] if getattr(wisp_result, "data", None) is not None else wisp_data
-            return {**created, "parsed_versions": pv_result_data}
-        except HTTPException:
-            raise
+                pv_data_list.append(pv_dict)
+
+            if pv_data_list:
+                logger.debug(f"Inserting {len(pv_data_list)} parsed versions")
+                pv_result = client.table("wisp_parsed_versions").insert(pv_data_list).execute()
+                if not pv_result.data:
+                    logger.warning("Wisp created but failed to save parsed versions")
+            
+            # 3. Return complete object
+            # Fetch fresh to get everything joined properly if needed, or just construct response
+            # For now, constructing response to save a round trip
+            response = wisp_result.data[0]
+            response["parsed_versions"] = pv_result.data if pv_data_list else []
+            
+            return response
+
         except Exception as e:
-            raise HTTPException(status_code=503, detail=f"Database error creating wisp: {e}")
+            logger.error(f"Error in wisp_service.generate_wisp: {e}", exc_info=True)
+            raise e
 
     async def update_wisp(
         self,
@@ -190,6 +191,7 @@ class WispService:
         Returns:
             dict: Updated wisp data with all parsed versions
         """
+        logger.info(f"Updating wisp {wisp_id} with updates: {updates}")
         client = self._get_supabase_client(access_token)
 
         # Add timestamp to updates
@@ -201,15 +203,20 @@ class WispService:
             if sel_pv:
                 pv_check = client.table("wisp_parsed_versions").select("id").eq("id", sel_pv).eq("wisp_id", wisp_id).execute()
                 if getattr(pv_check, "data", None) is None or len(pv_check.data) == 0:
+                    logger.error(f"Invalid selected_parsed_version_id {sel_pv} for wisp {wisp_id}")
                     raise HTTPException(status_code=400, detail="selected_parsed_version_id does not belong to this wisp")
 
             result = client.table("wisps").update(updates).eq("id", wisp_id).execute()
             if getattr(result, "data", None) is None or len(result.data) == 0:
+                logger.error(f"Wisp {wisp_id} not found during update")
                 raise HTTPException(status_code=404, detail="Wisp not found")
+            
+            logger.info(f"Successfully updated wisp {wisp_id}")
             return result.data[0]
         except HTTPException:
             raise
         except Exception as e:
+            logger.error(f"Error updating wisp {wisp_id}: {e}", exc_info=True)
             raise HTTPException(status_code=503, detail=f"Database error updating wisp: {e}")
 
     async def update_parsed_version(
@@ -234,11 +241,13 @@ class WispService:
         Returns:
             dict: Updated parsed version data
         """
+        logger.info(f"Updating parsed version {parsed_version_id} with updates: {updates}")
         client = self._get_supabase_client(access_token)
 
         try:
             result = client.table("wisp_parsed_versions").update(updates).eq("id", parsed_version_id).execute()
             if getattr(result, "data", None) is None or len(result.data) == 0:
+                logger.error(f"Parsed version {parsed_version_id} not found during update")
                 raise HTTPException(status_code=404, detail="Parsed version not found")
 
             # Also update the parent wisp's updated_at timestamp
@@ -248,10 +257,12 @@ class WispService:
                 from datetime import datetime
                 client.table("wisps").update({"updated_at": datetime.utcnow().isoformat()}).eq("id", wisp_id).execute()
 
+            logger.info(f"Successfully updated parsed version {parsed_version_id}")
             return parsed_version
         except HTTPException:
             raise
         except Exception as e:
+            logger.error(f"Error updating parsed version {parsed_version_id}: {e}", exc_info=True)
             raise HTTPException(status_code=503, detail=f"Database error updating parsed version: {e}")
 
     async def list_recent_wisps(

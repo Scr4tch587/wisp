@@ -33,6 +33,7 @@ import {
   ChevronDownIcon,
   ChevronUpIcon,
 } from 'lucide-react-native';
+import { useVoiceAgent } from '@/hooks/useVoiceAgent';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const KEYBOARD_INPUT_SPACING = 0;
@@ -205,7 +206,41 @@ type DisplayWisp = {
 export default function DashboardScreen() {
   const router = useRouter();
   const { session } = useAuth();
-  const [isRecording, setIsRecording] = React.useState(false);
+  
+  const {
+    isListening: isRecording,
+    isAgentSpeaking,
+    startSession,
+    stopSession,
+    latestWisp
+  } = useVoiceAgent();
+
+  // Effect to handle new wisps from voice agent
+  React.useEffect(() => {
+    if (latestWisp) {
+      const pv = latestWisp.parsed_versions?.[0];
+      const newDisplayWisp: DisplayWisp = {
+        id: latestWisp.id,
+        parsedVersionId: pv?.id || null,
+        title: pv?.title || 'Untitled Wisp',
+        description: pv?.description || '',
+        transcript: latestWisp.transcript || '',
+        timestamp: 'just now',
+        priority: (pv?.priority as any) || 'medium',
+        status: latestWisp.status,
+      };
+
+      setWisps(prev => {
+        // Check if already exists to avoid duplicates
+        const exists = prev.find(w => w.id === newDisplayWisp.id);
+        if (exists) {
+            return prev.map(w => w.id === newDisplayWisp.id ? newDisplayWisp : w);
+        }
+        return [newDisplayWisp, ...prev];
+      });
+    }
+  }, [latestWisp]);
+
   const [chatInput, setChatInput] = React.useState('');
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   const [modalVisible, setModalVisible] = React.useState(false);
@@ -496,7 +531,7 @@ export default function DashboardScreen() {
               <View className="flex-1 items-center justify-center px-4" style={{ paddingTop: 40, paddingBottom: 20 }}>
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => setIsRecording((prev) => !prev)}
+                  onPress={() => isRecording ? stopSession() : startSession()}
                   onPressIn={() => {
                     longPressTimer.current = setTimeout(() => {
                       setTranscriptModalVisible(true);
@@ -579,7 +614,7 @@ export default function DashboardScreen() {
                   </ReanimatedAnimated.View>
                 ) : null}
                 <Pressable
-                  onPress={() => setIsRecording((prev) => !prev)}
+                  onPress={() => isRecording ? stopSession() : startSession()}
                   onPressIn={() => {
                     longPressTimer.current = setTimeout(() => {
                       setTranscriptModalVisible(true);
