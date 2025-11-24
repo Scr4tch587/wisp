@@ -60,6 +60,21 @@ export interface InterruptMessage {
   type: 'interrupt';
 }
 
+export interface ParsedVersionUpdatedMessage {
+  type: 'parsed_version_updated';
+  parsed_version: {
+    id: string;
+    wisp_id: string;
+    title?: string;
+    description?: string;
+    priority?: 'low' | 'medium' | 'high';
+    deadline?: string;
+    category?: string;
+    confidence?: number;
+    [key: string]: any;
+  };
+}
+
 export type ClientMessage = AuthMessage | AudioMessage | StopMessage | RefineMessage | PingMessage | CommitMessage | ResetMessage | InterruptMessage;
 
 /**
@@ -181,12 +196,13 @@ export class WebSocketClient {
   // Event handlers
   private messageHandlers: Array<(data: any) => void> = [];
   private connectedHandlers: Array<(sessionId: string) => void> = [];
-  private errorHandlers: Array<(error: any) => void> = [];
-  private disconnectedHandlers: Array<() => void> = [];
   private transcriptHandlers: Array<(transcript: TranscriptMessage) => void> = [];
   private audioHandlers: Array<(audio: AudioMessage) => void> = [];
   private wispCreatedHandlers: Array<(wisp: WispCreatedMessage['wisp']) => void> = [];
+  private parsedVersionUpdatedHandlers: Array<(pv: ParsedVersionUpdatedMessage['parsed_version']) => void> = [];
   private audioEndHandlers: Array<() => void> = [];
+  private errorHandlers: Array<(error: any) => void> = [];
+  private disconnectedHandlers: Array<() => void> = [];
 
   constructor(config?: WebSocketClientConfig) {
     this.config = {
@@ -395,6 +411,13 @@ export class WebSocketClient {
   }
 
   /**
+   * Register callback for parsed version updates
+   */
+  public onParsedVersionUpdated(callback: (pv: ParsedVersionUpdatedMessage['parsed_version']) => void): void {
+    this.parsedVersionUpdatedHandlers.push(callback);
+  }
+
+  /**
    * Register handler for audio end events
    */
   public onAudioEnd(handler: () => void): void {
@@ -451,7 +474,9 @@ export class WebSocketClient {
       try {
         const data = JSON.parse(event.data);
         this.metrics.messagesReceived++;
-        this.log('← Received:', data.type || 'unknown', data);
+        if (data.type !== 'audio') {
+            this.log('← Received:', data.type || 'unknown', data);
+        }
         
         this.handleServerMessage(data);
       } catch (error) {
@@ -541,6 +566,16 @@ export class WebSocketClient {
             handler((data as WispCreatedMessage).wisp);
           } catch (err) {
             this.log('Error in wisp_created handler:', err);
+          }
+        });
+        break;
+
+      case 'parsed_version_updated':
+        this.parsedVersionUpdatedHandlers.forEach(handler => {
+          try {
+            handler((data as ParsedVersionUpdatedMessage).parsed_version);
+          } catch (err) {
+            this.log('Error in parsed_version_updated handler:', err);
           }
         });
         break;

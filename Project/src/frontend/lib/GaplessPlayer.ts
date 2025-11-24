@@ -12,7 +12,7 @@ interface QueuedSound {
 export class GaplessPlayer {
   private chunkBuffer: string[] = [];
   private soundQueue: QueuedSound[] = [];
-  private isPlaying: boolean = false;
+  public isPlaying: boolean = false;
   private isProcessing: boolean = false;
   private flushPending: boolean = false;
   private sampleRate: number;
@@ -20,11 +20,21 @@ export class GaplessPlayer {
   private logger: (msg: string) => void;
   private soundCounter: number = 0;
   private currentSoundItem: QueuedSound | null = null;
+  public onIsPlayingChange: ((isPlaying: boolean) => void) | null = null;
 
   constructor(sampleRate: number = 24000, minBatchSize: number = 3, logger?: (msg: string) => void) {
     this.sampleRate = sampleRate;
     this.minBatchSize = minBatchSize;
     this.logger = logger || console.log;
+  }
+
+  private setIsPlaying(value: boolean) {
+    if (this.isPlaying !== value) {
+        this.isPlaying = value;
+        if (this.onIsPlayingChange) {
+            this.onIsPlayingChange(value);
+        }
+    }
   }
 
   /**
@@ -102,7 +112,8 @@ export class GaplessPlayer {
       // If more chunks arrived while processing, check again
       // If flush is pending, force processing of whatever is left
       if (this.chunkBuffer.length >= this.minBatchSize || (this.flushPending && this.chunkBuffer.length > 0)) {
-        this.processBuffer(this.flushPending);
+        // Use setTimeout to break the call stack and allow other events to process
+        setTimeout(() => this.processBuffer(this.flushPending), 0);
       } else if (this.chunkBuffer.length === 0) {
         this.flushPending = false;
       }
@@ -120,16 +131,16 @@ export class GaplessPlayer {
     
     if (this.soundQueue.length === 0) {
       this.logger('[GaplessPlayer] Queue empty, playback stopped');
-      this.isPlaying = false;
+      this.setIsPlaying(false);
       this.currentSoundItem = null;
       return;
     }
 
-    this.isPlaying = true;
+    this.setIsPlaying(true);
     const item = this.soundQueue.shift();
 
     if (!item) {
-      this.isPlaying = false;
+      this.setIsPlaying(false);
       this.currentSoundItem = null;
       return;
     }

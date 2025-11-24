@@ -40,22 +40,30 @@ export default function VoiceCaptureTestScreen() {
   const wsClientRef = useRef<WebSocketClient | null>(null);
   if (!wsClientRef.current) {
     wsClientRef.current = new WebSocketClient({
-      enableLogging: true,
+      enableLogging: false,
     });
   }
   const wsClient = wsClientRef.current;
 
+  const [isAgentSpeaking, setIsAgentSpeaking] = useState(false);
+
   // Initialize GaplessPlayer
   const playerRef = useRef<GaplessPlayer | null>(null);
   if (!playerRef.current) {
-    // Use batch size 3 (~1 second) for balance between latency and stability
-    playerRef.current = new GaplessPlayer(24000, 3, (msg) => {
-        if (typeof addLog === 'function') {
-            addLog(msg);
-        } else {
-            console.log(`[GaplessPlayer Pre-Init] ${msg}`);
-        }
+    // Use batch size 10 (~3 seconds) to minimize gaps between chunks
+    playerRef.current = new GaplessPlayer(24000, 10, (msg) => {
+        // if (typeof addLog === 'function') {
+        //     addLog(msg);
+        // } else {
+        //     console.log(`[GaplessPlayer Pre-Init] ${msg}`);
+        // }
     });
+    
+    // Track when agent is speaking to prevent echo
+    playerRef.current.onIsPlayingChange = (isPlaying) => {
+        console.log(`🔊 Agent speaking status changed: ${isPlaying}`);
+        setIsAgentSpeaking(isPlaying);
+    };
   }
   const player = playerRef.current;
   
@@ -97,13 +105,20 @@ export default function VoiceCaptureTestScreen() {
     chunkDurationMs: 300,
     debug: true,
     onChunk: (chunk) => {
-      addLog(`Chunk ${chunk.seq}: ${chunk.data.length} bytes (base64)`);
+      // addLog(`Chunk ${chunk.seq}: ${chunk.data.length} bytes (base64)`);
       setChunks(prev => [...prev, chunk]);
       
       // Send to WebSocket if connected
+      // IMPORTANT: Don't send audio while agent is speaking to prevent echo/interruption
       if (wsConnected && wsClient.isConnected()) {
-        wsClient.sendJSON(chunk);
-        addLog(`→ Sent chunk ${chunk.seq} to WebSocket`);
+        if (playerRef.current && (playerRef.current as any).isPlaying) {
+             // Check internal state directly if possible, or use the state we tracked
+             // Using ref to avoid closure staleness
+             // addLog(`🔇 Ignored chunk ${chunk.seq} (Agent speaking)`);
+        } else {
+             wsClient.sendJSON(chunk);
+             // addLog(`→ Sent chunk ${chunk.seq} to WebSocket`);
+        }
       }
     },
     onError: (error) => {
@@ -114,27 +129,36 @@ export default function VoiceCaptureTestScreen() {
   // WebSocket connection
   const connectWebSocket = async () => {
     try {
-      addLog('Connecting to WebSocket...');
+      // addLog('Connecting to WebSocket...');
       
       wsClient.onConnected((sessionId) => {
-        addLog(`✓ WebSocket connected: ${sessionId}`);
+        // addLog(`✓ WebSocket connected: ${sessionId}`);
         setWsConnected(true);
         
         // Send a test message to verify bidirectional communication
         setTimeout(() => {
-          addLog('→ Sending test ping message...');
+          // addLog('→ Sending test ping message...');
           wsClient.sendJSON({ type: 'ping', test: true });
         }, 1000);
       });
 
       wsClient.onDisconnected(() => {
-        addLog('✗ WebSocket disconnected');
+        // addLog('✗ WebSocket disconnected');
         setWsConnected(false);
       });
 
       // Handle streaming transcripts
       wsClient.onMessage((msg) => {
+        if (msg.type === 'transcript' || msg.type === 'transcript_delta') {
+             console.log('📨 [APP] Transcript msg:', JSON.stringify(msg));
+        }
+
         if (msg.type === 'transcript_delta') {
+            // Log agent deltas to see if they are arriving
+            if (msg.role === 'agent') {
+                console.log('🤖 Agent delta:', msg.text);
+            }
+            
             setTranscript(prev => {
                 const last = prev[prev.length - 1];
                 const role = msg.role || 'user';
@@ -150,19 +174,17 @@ export default function VoiceCaptureTestScreen() {
       });
 
       wsClient.onTranscript((msg) => {
-        addLog(`📝 Transcript: "${msg.text}" (final: ${msg.is_final})`);
-        if (msg.is_final) {
-            setTranscript(prev => {
-                const last = prev[prev.length - 1];
-                const role = msg.role || 'user';
-                
-                // If we have a pending message from this role, replace it with the final one
-                if (last && last.role === role && !last.isFinal) {
-                     return [...prev.slice(0, -1), { role: role, text: msg.text, isFinal: true }];
-                }
-                return [...prev, { role: role, text: msg.text, isFinal: true }];
-            });
-        }
+        // addLog(`📝 Transcript (${msg.role}): "${msg.text}" (final: ${msg.is_final})`);
+        setTranscript(prev => {
+            const last = prev[prev.length - 1];
+            const role = msg.role || 'user';
+            
+            // If we have a pending message from this role, replace it with the final one
+            if (last && last.role === role && !last.isFinal) {
+                    return [...prev.slice(0, -1), { role: role, text: msg.text, isFinal: true }];
+            }
+            return [...prev, { role: role, text: msg.text, isFinal: true }];
+        });
       });
 
       // Debug: Log transcript state changes
@@ -172,19 +194,41 @@ export default function VoiceCaptureTestScreen() {
       
       wsClient.onWispCreated((newWisp) => {
         const title = newWisp.parsed_versions?.[0]?.title || 'Untitled';
-        addLog(`✨ Wisp Created/Updated: ${title}`);
+        // addLog(`✨ Wisp Created: ${title}`);
         setWisp(newWisp);
       });
 
+      wsClient.onParsedVersionUpdated((updatedPv) => {
+        // addLog(`✨ Wisp Updated: ${updatedPv.title || 'Details changed'}`);
+        setWisp((prevWisp: any) => {
+            if (!prevWisp) return null;
+            
+            // Create a deep copy of the previous wisp
+            const newWisp = { ...prevWisp };
+            
+            // Update the matching parsed version in the list
+            if (newWisp.parsed_versions) {
+                newWisp.parsed_versions = newWisp.parsed_versions.map((pv: any) => {
+                    // If IDs match (or if we just assume the first one for this single-wisp flow)
+                    if (pv.id === updatedPv.id || newWisp.parsed_versions.length === 1) {
+                        return { ...pv, ...updatedPv };
+                    }
+                    return pv;
+                });
+            }
+            return newWisp;
+        });
+      });
+
       wsClient.onAudio((msg) => {
-        addLog(`🔊 Received audio chunk: ${msg.data.length} bytes`);
+        // addLog(`🔊 Received audio chunk: ${msg.data.length} bytes`);
         player.addChunk(msg.data);
       });
 
       // Check if method exists (handles Fast Refresh edge cases where instance is stale)
       if (typeof wsClient.onAudioEnd === 'function') {
         wsClient.onAudioEnd(() => {
-          addLog('🔊 Audio stream ended, flushing player');
+          // addLog('🔊 Audio stream ended, flushing player');
           player.flush();
         });
       } else {
@@ -205,12 +249,12 @@ export default function VoiceCaptureTestScreen() {
   const disconnectWebSocket = () => {
     wsClient.close();
     setWsConnected(false);
-    addLog('WebSocket closed');
+    // addLog('WebSocket closed');
   };
 
   // Recording controls
   const handleStart = async () => {
-    addLog('🎤 Starting Recording...');
+    // addLog('🎤 Starting Recording...');
     
     // Only reset state if we're starting a fresh session (not connected)
     if (!wsClient.isConnected()) {
@@ -228,7 +272,7 @@ export default function VoiceCaptureTestScreen() {
   };
 
   const handleStop = async () => {
-    addLog('🛑 Stopping Recording...');
+    // addLog('🛑 Stopping Recording...');
     
     if (voice.isRecording) {
         await voice.stop();
@@ -237,11 +281,11 @@ export default function VoiceCaptureTestScreen() {
     // In VAD mode, "Stop" means "Stop Listening" (mute mic)
     // We do NOT disconnect, so the agent can finish speaking.
     // The user can manually "End Session" if they want to disconnect.
-    addLog('✓ Recording Stopped (Session Active)');
+    // addLog('✓ Recording Stopped (Session Active)');
   };
 
   const handleReset = () => {
-    addLog('🔄 Resetting local state...');
+    // addLog('🔄 Resetting local state...');
     voice.reset();
     setChunks([]);
     setTranscript([]);
@@ -251,7 +295,7 @@ export default function VoiceCaptureTestScreen() {
   };
 
   const handleResetContext = () => {
-    addLog('🔄 Resetting context...');
+    // addLog('🔄 Resetting context...');
     if (wsConnected && wsClient.isConnected()) {
       wsClient.sendReset();
     }
@@ -259,13 +303,13 @@ export default function VoiceCaptureTestScreen() {
   };
 
   const handleEndSession = async () => {
-    addLog('🛑 Ending session...');
+    // addLog('🛑 Ending session...');
     if (voice.isRecording) {
       await voice.stop();
     }
     disconnectWebSocket();
     handleReset();
-    addLog('✓ Session ended');
+    // addLog('✓ Session ended');
   };
 
   // Calculate stats
@@ -383,9 +427,29 @@ export default function VoiceCaptureTestScreen() {
                             <>
                                 <Text className="font-bold text-lg text-gray-900">{primaryVersion.title || 'Untitled Wisp'}</Text>
                                 <Text className="text-sm text-gray-600 mt-1">{primaryVersion.description || 'No description'}</Text>
-                                <View className="flex-row mt-2 gap-2">
+                                <View className="flex-row mt-2 gap-2 flex-wrap">
                                     <View className="bg-gray-100 px-2 py-1 rounded">
                                         <Text className="text-xs text-gray-600">Priority: {primaryVersion.priority || 'medium'}</Text>
+                                    </View>
+                                    <View className="bg-gray-100 px-2 py-1 rounded">
+                                        <Text className="text-xs text-gray-600">
+                                            Deadline: {primaryVersion.deadline ? (() => {
+                                                // Parse ISO string manually to avoid timezone issues
+                                                // Expected format: YYYY-MM-DDTHH:mm:ss
+                                                const date = new Date(primaryVersion.deadline);
+                                                // If the date is valid, format it nicely
+                                                if (!isNaN(date.getTime())) {
+                                                    return date.toLocaleString(undefined, {
+                                                        weekday: 'short',
+                                                        month: 'short',
+                                                        day: 'numeric',
+                                                        hour: 'numeric',
+                                                        minute: '2-digit'
+                                                    });
+                                                }
+                                                return primaryVersion.deadline;
+                                            })() : 'None'}
+                                        </Text>
                                     </View>
                                     <View className="bg-gray-100 px-2 py-1 rounded">
                                         <Text className="text-xs text-gray-600">Confidence: {primaryVersion.confidence ? Math.round(primaryVersion.confidence * 100) : 0}%</Text>
@@ -418,15 +482,15 @@ export default function VoiceCaptureTestScreen() {
         </View>
 
         {/* Transcript */}
-        <View className="bg-blue-50 p-4 rounded-lg mb-4 border border-blue-200 max-h-64">
+        <View className="bg-blue-50 p-4 rounded-lg mb-4 border border-blue-200 h-96">
             <Text className="font-semibold text-blue-900 mb-2">Transcript ({transcript.length} items)</Text>
             {transcript.length > 0 ? (
-                <ScrollView>
+                <ScrollView className="flex-1">
                     {transcript.map((msg, idx) => (
                         <View key={idx} className={`mb-2 ${msg.role === 'user' ? 'items-end' : 'items-start'}`}>
-                            <View className={`p-2 rounded-lg ${msg.role === 'user' ? 'bg-blue-200' : 'bg-white border border-gray-200'}`}>
+                            <View className={`p-3 rounded-lg max-w-[85%] ${msg.role === 'user' ? 'bg-blue-200' : 'bg-white border border-gray-200'}`}>
                                 <Text className="text-xs font-bold text-gray-600 mb-1">{msg.role === 'user' ? 'You' : 'Wisp'}</Text>
-                                <Text className="text-sm text-gray-800">{msg.text}</Text>
+                                <Text className="text-base text-gray-800 leading-5">{msg.text}</Text>
                             </View>
                         </View>
                     ))}

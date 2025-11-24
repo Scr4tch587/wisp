@@ -238,7 +238,8 @@ async def websocket_voice(websocket: WebSocket):
                         
                         # Skip logging frequent audio events
                         if event_name != "RealtimeRawModelEvent" and event_type != "audio":
-                            print(f"📥 Event: {event_name} (type: {event_type})")
+                            # print(f"📥 Event: {event_name} (type: {event_type})")
+                            pass
                         
                         await handle_session_event(event, websocket)
                     print(f"⚠️ OpenAI session event stream ended (processed {event_count} events)")
@@ -393,10 +394,14 @@ async def handle_session_event(
                 raw_event_dict = {}
 
             event_type = raw_event_dict.get("type", "unknown")
+            
+            # DEBUG: Print ALL event types to see what we are getting
+            # print(f"🔍 DEBUG: Received event type: {event_type}")
+
             # Only log important raw events
             important_events = [
                 "conversation.item.input_audio_transcription.completed",
-                "conversation.item.input_audio_transcription.delta",
+                # "conversation.item.input_audio_transcription.delta",
                 "input_audio_buffer.speech_started",
                 "input_audio_buffer.speech_stopped",
                 "input_audio_buffer.committed",
@@ -409,7 +414,8 @@ async def handle_session_event(
             elif event_type == "unknown":
                 # Log unknown events to debug, but skip empty ones
                 if raw_event_dict:
-                    print(f"⚠️ Unknown event type in: {raw_event_dict}")
+                    # print(f"⚠️ Unknown event type in: {raw_event_dict}")
+                    pass
 
             if raw_event_dict.get("type") == "conversation.item.input_audio_transcription.completed":
                 # User's speech was transcribed!
@@ -433,7 +439,8 @@ async def handle_session_event(
                 delta = raw_event_dict.get("delta", "")
                 await websocket.send_json({
                     "type": "transcript_delta",
-                    "text": delta
+                    "text": delta,
+                    "role": "user"
                 })
 
             elif raw_event_dict.get("type") == "response.text.delta":
@@ -471,6 +478,20 @@ async def handle_session_event(
                     "is_final": True,
                     "role": "agent"
                 })
+
+            elif raw_event_dict.get("type") == "response.content_part.done":
+                # Fallback: Check if transcript is in content_part
+                part = raw_event_dict.get("part", {})
+                if part.get("type") == "audio":
+                    transcript = part.get("transcript", "")
+                    if transcript:
+                        print(f"🔍 DEBUG: Found transcript in content_part: '{transcript}'")
+                        await websocket.send_json({
+                            "type": "transcript",
+                            "text": transcript,
+                            "is_final": True,
+                            "role": "agent"
+                        })
 
         # Ignore frequent events to reduce noise
         elif event.type in ["history_updated", "history_added"]:
