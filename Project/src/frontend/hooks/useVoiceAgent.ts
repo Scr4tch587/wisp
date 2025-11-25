@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { Audio } from 'expo-av';
+import { Audio, InterruptionModeIOS, InterruptionModeAndroid } from 'expo-av';
 import { useVoiceCapture } from './useVoiceCapture';
 import { WebSocketClient } from '@/lib/websocket';
 import { GaplessPlayer } from '@/lib/GaplessPlayer';
@@ -64,8 +64,10 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
         await Audio.setAudioModeAsync({
           allowsRecordingIOS: true,
           playsInSilentModeIOS: true,
-          staysActiveInBackground: true,
+          staysActiveInBackground: false,
+          interruptionModeIOS: InterruptionModeIOS.DoNotMix,
           shouldDuckAndroid: true,
+          interruptionModeAndroid: InterruptionModeAndroid.DoNotMix,
           playThroughEarpieceAndroid: false,
         });
       } catch (e) {
