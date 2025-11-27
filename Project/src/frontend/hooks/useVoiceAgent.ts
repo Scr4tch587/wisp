@@ -109,7 +109,7 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
         await Audio.setAudioModeAsync({
           allowsRecordingIOS: true,
           playsInSilentModeIOS: true,
-          staysActiveInBackground: false,
+          staysActiveInBackground: true,
           interruptionModeIOS: InterruptionModeIOS.DoNotMix,
           shouldDuckAndroid: true,
           interruptionModeAndroid: InterruptionModeAndroid.DoNotMix,

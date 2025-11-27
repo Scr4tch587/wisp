@@ -158,7 +158,7 @@ export function useVoiceCapture(options: UseVoiceCaptureOptions = {}): UseVoiceC
         allowsRecordingIOS: true,
         playsInSilentModeIOS: true,
         // PlayAndRecord is required for simultaneous recording and playback
-        staysActiveInBackground: false, // Disabled as we don't have background audio entitlement
+        staysActiveInBackground: true,
         interruptionModeIOS: InterruptionModeIOS.DoNotMix,
         shouldDuckAndroid: true,
         interruptionModeAndroid: InterruptionModeAndroid.DoNotMix,
