@@ -1,10 +1,12 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { Audio, InterruptionModeIOS, InterruptionModeAndroid } from 'expo-av';
+import TrackPlayer, { Event, State } from 'react-native-track-player';
 import { useVoiceCapture } from './useVoiceCapture';
 import { WebSocketClient } from '@/lib/websocket';
-import { GaplessPlayer } from '@/lib/GaplessPlayer';
 import { API_BASE_URL } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { setupPlayer, addTrack, resetPlayer } from '@/lib/trackPlayerUtils';
+import { savePcmToWav } from '@/lib/audioUtils';
 
 export interface TranscriptItem {
   role: 'user' | 'agent';
@@ -33,7 +35,8 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
 
   // Refs
   const wsClientRef = useRef<WebSocketClient | null>(null);
-  const playerRef = useRef<GaplessPlayer | null>(null);
+  const audioChunkBufferRef = useRef<string[]>([]);
+  const isProcessingBufferRef = useRef(false);
 
   // Initialize WebSocket Client
   if (!wsClientRef.current) {
@@ -43,21 +46,63 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
   }
   const wsClient = wsClientRef.current;
 
-  // Initialize GaplessPlayer
-  if (!playerRef.current) {
-    // Use batch size 10 (~3 seconds) to minimize gaps between chunks
-    playerRef.current = new GaplessPlayer(24000, 10, (msg: string) => {
-      // console.log(`[GaplessPlayer] ${msg}`);
-    });
-    
-    playerRef.current.onIsPlayingChange = (isPlaying: boolean) => {
-      console.log(`🔊 Agent speaking status changed: ${isPlaying}`);
-      setIsAgentSpeaking(isPlaying);
-    };
-  }
-  const player = playerRef.current;
+  // Function to process the audio chunk buffer and queue it for playback
+  const processAudioBuffer = useCallback(async (force: boolean = false) => {
+    const MIN_BATCH_SIZE = 3; // Batch ~1 second of audio before creating a track
+    if (isProcessingBufferRef.current) return;
+    if (audioChunkBufferRef.current.length === 0) return;
+    if (audioChunkBufferRef.current.length < MIN_BATCH_SIZE && !force) return;
 
-  // Configure Audio Mode
+    isProcessingBufferRef.current = true;
+    
+    const chunksToProcess = [...audioChunkBufferRef.current];
+    audioChunkBufferRef.current = [];
+
+    try {
+      const combinedBinary = chunksToProcess.map(c => atob(c)).join('');
+      const combinedBase64 = btoa(combinedBinary);
+      const fileUri = await savePcmToWav(combinedBase64, 24000);
+
+      await addTrack(fileUri); // Add the new file to the track player queue
+      const state = await TrackPlayer.getPlaybackState();
+      if (state.state !== State.Playing) {
+        await TrackPlayer.play();
+      }
+    } catch (error) {
+      console.error('Error processing audio buffer for TrackPlayer:', error);
+    } finally {
+      isProcessingBufferRef.current = false;
+    }
+  }, []);
+
+  // Setup TrackPlayer and its event listeners
+  useEffect(() => {
+    setupPlayer();
+
+    const playbackStateListener = TrackPlayer.addEventListener(
+      Event.PlaybackState,
+      ({ state }) => {
+        const speaking = state === State.Playing || state === State.Buffering;
+        if (isAgentSpeaking !== speaking) {
+          setIsAgentSpeaking(speaking);
+        }
+      }
+    );
+
+    const queueEndedListener = TrackPlayer.addEventListener(
+      Event.PlaybackQueueEnded,
+      () => {
+        setIsAgentSpeaking(false);
+      }
+    );
+
+    return () => {
+      playbackStateListener.remove();
+      queueEndedListener.remove();
+    };
+  }, [isAgentSpeaking]);
+
+  // Configure global Audio Mode for recording
   useEffect(() => {
     async function configureAudio() {
       try {
@@ -83,7 +128,7 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
       if (wsClient.isConnected()) {
         wsClient.close();
       }
-      player.reset();
+      resetPlayer();
     };
   }, []);
 
@@ -93,9 +138,8 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
     chunkDurationMs: 300,
     debug: false,
     onChunk: (chunk) => {
-      // Only send audio if connected and agent is NOT speaking
       if (wsClient.isConnected()) {
-        if (player.isPlaying) {
+        if (isAgentSpeaking) {
           // Agent is speaking, ignore user audio to prevent echo
         } else {
           wsClient.sendJSON(chunk);
@@ -114,7 +158,6 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
       wsClient.onConnected((sessionId: string) => {
         console.log(`✓ WebSocket connected: ${sessionId}`);
         setIsConnected(true);
-        // Send ping to verify
         setTimeout(() => wsClient.sendJSON({ type: 'ping' }), 1000);
       });
 
@@ -124,7 +167,6 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
       });
 
       wsClient.onMessage((msg: any) => {
-        // Handle transcript deltas
         if (msg.type === 'transcript_delta') {
           setTranscript(prev => {
             const last = prev[prev.length - 1];
@@ -172,12 +214,13 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
       });
 
       wsClient.onAudio((msg: any) => {
-        player.addChunk(msg.data);
+        audioChunkBufferRef.current.push(msg.data);
+        processAudioBuffer();
       });
 
       if (typeof wsClient.onAudioEnd === 'function') {
         wsClient.onAudioEnd(() => {
-          player.flush();
+          processAudioBuffer(true);
         });
       }
 
@@ -185,8 +228,6 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
         console.error('WebSocket error:', error);
       });
 
-      // Determine WebSocket URL from API_BASE_URL
-      // Replace http/https with ws/wss
       const wsUrl = API_BASE_URL.replace(/^http/, 'ws') + '/ws/voice';
       
       if (!session?.access_token) {
@@ -198,43 +239,43 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
     } catch (error) {
       console.error('Connection failed:', error);
     }
-  }, [wsClient, player, session]);
+  }, [wsClient, session, processAudioBuffer]);
 
   // Start Session
   const startSession = useCallback(async () => {
-    // If not connected, connect first
     if (!wsClient.isConnected()) {
       setTranscript([]);
       setLatestWisp(null);
-      player.reset();
+      await resetPlayer();
+      audioChunkBufferRef.current = [];
       await connectWebSocket();
     }
     
-    // Start recording
     await voice.start();
-  }, [wsClient, connectWebSocket, voice, player]);
+  }, [wsClient, connectWebSocket, voice]);
 
   // Stop Session (End Interaction)
   const stopSession = useCallback(async () => {
     if (voice.isRecording) {
       await voice.stop();
     }
-    // Fully disconnect to end the interaction
     wsClient.close();
-    player.reset();
-    setIsConnected(false);
+    await resetPlayer();
     setIsAgentSpeaking(false);
-  }, [voice, wsClient, player]);
+    setIsConnected(false);
+  }, [voice, wsClient]);
 
   // Reset Session (Full Disconnect)
   const resetSession = useCallback(() => {
     voice.reset();
     wsClient.close();
-    player.reset();
+    resetPlayer();
     setTranscript([]);
     setLatestWisp(null);
     setIsConnected(false);
-  }, [voice, wsClient, player]);
+    setIsAgentSpeaking(false);
+    audioChunkBufferRef.current = [];
+  }, [voice, wsClient]);
 
   return {
     isListening: voice.isRecording,
