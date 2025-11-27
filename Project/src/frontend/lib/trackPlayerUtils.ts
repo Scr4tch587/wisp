@@ -1,4 +1,5 @@
 import TrackPlayer, { AppKilledPlaybackBehavior, Capability, RepeatMode } from 'react-native-track-player';
+import { Audio, InterruptionModeIOS, InterruptionModeAndroid } from 'expo-av';
 
 let isSetup = false;
 
@@ -6,6 +7,18 @@ export async function setupPlayer() {
   if (isSetup) return;
 
   try {
+    // Configure Expo AV first to set internal flags
+    await Audio.setAudioModeAsync({
+      allowsRecordingIOS: true,
+      playsInSilentModeIOS: true,
+      staysActiveInBackground: true,
+      interruptionModeIOS: InterruptionModeIOS.DoNotMix,
+      shouldDuckAndroid: true,
+      interruptionModeAndroid: InterruptionModeAndroid.DoNotMix,
+      playThroughEarpieceAndroid: false,
+    });
+
+    // Configure TrackPlayer to enforce speaker output
     await TrackPlayer.setupPlayer({
       iosCategory: 'playAndRecord',
       iosCategoryMode: 'default',

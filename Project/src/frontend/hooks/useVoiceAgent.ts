@@ -181,24 +181,9 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
     }
   }, [playNextInQueue]);
 
-  // Configure global Audio Mode for recording
+  // Ensure player is setup (which configures audio mode)
   useEffect(() => {
-    async function configureAudio() {
-      try {
-        await Audio.setAudioModeAsync({
-          allowsRecordingIOS: true,
-          playsInSilentModeIOS: true,
-          staysActiveInBackground: true,
-          interruptionModeIOS: InterruptionModeIOS.DoNotMix,
-          shouldDuckAndroid: true,
-          interruptionModeAndroid: InterruptionModeAndroid.DoNotMix,
-          playThroughEarpieceAndroid: false,
-        });
-      } catch (e) {
-        console.warn('❌ Failed to configure audio mode:', e);
-      }
-    }
-    configureAudio();
+    setupPlayer();
   }, []);
 
   // Cleanup on unmount
