@@ -38,6 +38,11 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
   const audioChunkBufferRef = useRef<string[]>([]);
   const isProcessingBufferRef = useRef(false);
 
+  // Queue for playback
+  const audioQueueRef = useRef<string[]>([]);
+  const isPlayingRef = useRef(false);
+  const preloadedSoundRef = useRef<Audio.Sound | null>(null);
+
   // Initialize WebSocket Client
   if (!wsClientRef.current) {
     wsClientRef.current = new WebSocketClient({
@@ -46,12 +51,78 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
   }
   const wsClient = wsClientRef.current;
 
+  // Function to play the next item in the queue
+  const playNextInQueue = useCallback(async () => {
+    if (audioQueueRef.current.length === 0 && !preloadedSoundRef.current) {
+      isPlayingRef.current = false;
+      setIsAgentSpeaking(false);
+      return;
+    }
+
+    isPlayingRef.current = true;
+    setIsAgentSpeaking(true);
+    
+    let sound: Audio.Sound;
+    let fileUri: string | null = null;
+
+    try {
+      // Use preloaded sound if available
+      if (preloadedSoundRef.current) {
+        sound = preloadedSoundRef.current;
+        preloadedSoundRef.current = null;
+        // If we used the preloaded sound, we need to make sure we shift the queue if it wasn't already
+        // The preloading logic below assumes queue[0] is the *next* one to preload. 
+        // So if we play preloaded, it corresponds to the item that *was* at queue[0] when we preloaded.
+        // Let's simplify: queue always holds URIs. preloadedSound holds the object for queue[0].
+        fileUri = audioQueueRef.current.shift()!;
+      } else {
+        fileUri = audioQueueRef.current.shift()!;
+        const result = await Audio.Sound.createAsync({ uri: fileUri });
+        sound = result.sound;
+      }
+
+      await sound.playAsync();
+      
+      // Start preloading the NEXT item immediately
+      if (audioQueueRef.current.length > 0 && !preloadedSoundRef.current) {
+        const nextUri = audioQueueRef.current[0];
+        Audio.Sound.createAsync({ uri: nextUri })
+          .then(({ sound: nextSound }) => {
+            preloadedSoundRef.current = nextSound;
+          })
+          .catch(e => console.warn('Failed to preload next audio:', e));
+      }
+      
+      sound.setOnPlaybackStatusUpdate(async (status) => {
+        if (status.isLoaded && status.didJustFinish) {
+          await sound.unloadAsync();
+          playNextInQueue();
+        }
+      });
+    } catch (error) {
+      console.error('Error playing audio:', error);
+      // If error, ensure we clear the preloaded ref if it matches this failure (unlikely but safe)
+      preloadedSoundRef.current = null;
+      playNextInQueue(); // Try next one even if this fails
+    }
+  }, []);
+
   // Function to process the audio chunk buffer and queue it for playback
   const processAudioBuffer = useCallback(async (force: boolean = false) => {
-    const MIN_BATCH_SIZE = 3; // Batch ~1 second of audio before creating a track
+    // Target ~3s of audio at 24kHz 16-bit mono to reduce gaps
+    // 24000 Hz * 2 bytes/sample * 3s = 144000 bytes
+    // Base64 overhead is ~1.33x, so target ~192000 characters
+    const MIN_BUFFER_CHARS = 192000;
+
     if (isProcessingBufferRef.current) return;
-    if (audioChunkBufferRef.current.length === 0) return;
-    if (audioChunkBufferRef.current.length < MIN_BATCH_SIZE && !force) return;
+    
+    const currentBuffer = audioChunkBufferRef.current;
+    if (currentBuffer.length === 0) return;
+
+    // Calculate total size of current buffer
+    const currentTotalChars = currentBuffer.reduce((acc, chunk) => acc + chunk.length, 0);
+
+    if (currentTotalChars < MIN_BUFFER_CHARS && !force) return;
 
     isProcessingBufferRef.current = true;
     
@@ -59,48 +130,56 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
     audioChunkBufferRef.current = [];
 
     try {
-      const combinedBinary = chunksToProcess.map(c => atob(c)).join('');
+      // Concatenate binary data to ensure seamless PCM stream
+      let combinedBinary = chunksToProcess.map(c => atob(c)).join('');
+
+      // Ignore very small chunks (< 1000 bytes) as they are likely just noise/overhead
+      // and cause player errors
+      if (combinedBinary.length < 1000) {
+        console.log('Skipping tiny audio chunk:', combinedBinary.length, 'bytes');
+        return;
+      }
+
+      // Ensure length is even (word-aligned for 16-bit PCM)
+      if (combinedBinary.length % 2 !== 0) {
+        combinedBinary = combinedBinary.slice(0, -1);
+      }
+
       const combinedBase64 = btoa(combinedBinary);
+      
       const fileUri = await savePcmToWav(combinedBase64, 24000);
 
-      await addTrack(fileUri); // Add the new file to the track player queue
-      const state = await TrackPlayer.getPlaybackState();
-      if (state.state !== State.Playing) {
-        await TrackPlayer.play();
+      // Small delay to allow file system to flush
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      // Verify file integrity before queuing
+      const fileInfo = await require('expo-file-system/legacy').getInfoAsync(fileUri);
+      if (fileInfo.exists && fileInfo.size > 44) {
+        audioQueueRef.current.push(fileUri);
+        if (!isPlayingRef.current) {
+          playNextInQueue();
+        }
+      } else {
+        console.warn('Skipping empty or invalid audio file:', fileUri);
       }
     } catch (error) {
-      console.error('Error processing audio buffer for TrackPlayer:', error);
-    } finally {
-      isProcessingBufferRef.current = false;
-    }
-  }, []);
-
-  // Setup TrackPlayer and its event listeners
-  useEffect(() => {
-    setupPlayer();
-
-    const playbackStateListener = TrackPlayer.addEventListener(
-      Event.PlaybackState,
-      ({ state }) => {
-        const speaking = state === State.Playing || state === State.Buffering;
-        if (isAgentSpeaking !== speaking) {
-          setIsAgentSpeaking(speaking);
-        }
-      }
-    );
-
-    const queueEndedListener = TrackPlayer.addEventListener(
-      Event.PlaybackQueueEnded,
-      () => {
+      console.error('Error processing audio buffer:', error);
+      // If we aren't playing anything, ensure we reset state
+      if (!isPlayingRef.current) {
         setIsAgentSpeaking(false);
       }
-    );
-
-    return () => {
-      playbackStateListener.remove();
-      queueEndedListener.remove();
-    };
-  }, [isAgentSpeaking]);
+    } finally {
+      isProcessingBufferRef.current = false;
+      
+      // If more data arrived while we were processing, check if we should process again immediately
+      if (audioChunkBufferRef.current.length > 0) {
+         const newTotalChars = audioChunkBufferRef.current.reduce((acc, chunk) => acc + chunk.length, 0);
+         if (newTotalChars >= MIN_BUFFER_CHARS) {
+             processAudioBuffer();
+         }
+      }
+    }
+  }, [playNextInQueue]);
 
   // Configure global Audio Mode for recording
   useEffect(() => {
@@ -128,7 +207,9 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
       if (wsClient.isConnected()) {
         wsClient.close();
       }
-      resetPlayer();
+      // Clear queue and reset state
+      audioQueueRef.current = [];
+      isPlayingRef.current = false;
     };
   }, []);
 
@@ -243,10 +324,14 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
 
   // Start Session
   const startSession = useCallback(async () => {
+    // Ensure we don't have lingering listeners from previous sessions
+    wsClient.removeAllListeners();
+    
     if (!wsClient.isConnected()) {
       setTranscript([]);
       setLatestWisp(null);
-      await resetPlayer();
+      audioQueueRef.current = [];
+      isPlayingRef.current = false;
       audioChunkBufferRef.current = [];
       await connectWebSocket();
     }
@@ -260,7 +345,9 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
       await voice.stop();
     }
     wsClient.close();
-    await resetPlayer();
+    wsClient.removeAllListeners(); // Clear listeners on stop
+    audioQueueRef.current = [];
+    isPlayingRef.current = false;
     setIsAgentSpeaking(false);
     setIsConnected(false);
   }, [voice, wsClient]);
@@ -269,7 +356,9 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
   const resetSession = useCallback(() => {
     voice.reset();
     wsClient.close();
-    resetPlayer();
+    wsClient.removeAllListeners(); // Clear listeners on reset
+    audioQueueRef.current = [];
+    isPlayingRef.current = false;
     setTranscript([]);
     setLatestWisp(null);
     setIsConnected(false);

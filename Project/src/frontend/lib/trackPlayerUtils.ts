@@ -6,7 +6,16 @@ export async function setupPlayer() {
   if (isSetup) return;
 
   try {
-    await TrackPlayer.setupPlayer();
+    await TrackPlayer.setupPlayer({
+      iosCategory: 'playAndRecord',
+      iosCategoryMode: 'default',
+      iosCategoryOptions: [
+        'allowBluetooth',
+        'allowBluetoothA2DP',
+        'allowAirPlay',
+        'defaultToSpeaker',
+      ],
+    });
     await TrackPlayer.updateOptions({
       android: {
         appKilledPlaybackBehavior: AppKilledPlaybackBehavior.StopPlaybackAndRemoveNotification,

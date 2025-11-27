@@ -274,9 +274,6 @@ export function useVoiceCapture(options: UseVoiceCaptureOptions = {}): UseVoiceC
         throw new Error('Cannot start recording without microphone permission');
       }
 
-      // Setup audio mode
-      await setupAudioMode();
-
       // Configure recording options
       const recordingOptions: Audio.RecordingOptions = {
         android: {
