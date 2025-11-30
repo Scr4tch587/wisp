@@ -431,6 +431,22 @@ export class WebSocketClient {
     this.audioEndHandlers.push(handler);
   }
 
+  /**
+   * Remove all registered event listeners
+   */
+  public removeAllListeners(): void {
+    this.messageHandlers = [];
+    this.connectedHandlers = [];
+    this.transcriptHandlers = [];
+    this.audioHandlers = [];
+    this.wispCreatedHandlers = [];
+    this.parsedVersionUpdatedHandlers = [];
+    this.audioEndHandlers = [];
+    this.errorHandlers = [];
+    this.disconnectedHandlers = [];
+    this.log('All event listeners removed');
+  }
+
   // ============================================================================
   // Metrics
   // ============================================================================

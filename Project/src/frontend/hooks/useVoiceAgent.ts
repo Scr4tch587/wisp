@@ -1,10 +1,12 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { Audio, InterruptionModeIOS, InterruptionModeAndroid } from 'expo-av';
+import { Audio } from 'expo-av';
 import { useVoiceCapture } from './useVoiceCapture';
 import { WebSocketClient } from '@/lib/websocket';
-import { GaplessPlayer } from '@/lib/GaplessPlayer';
 import { API_BASE_URL } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { savePcmToWav } from '@/lib/audioUtils';
+import { initializeAudioSession, setAudioModeForSpeaking, setAudioModeForListening } from '@/lib/audioConfig';
+
 
 export interface TranscriptItem {
   role: 'user' | 'agent';
@@ -33,7 +35,13 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
 
   // Refs
   const wsClientRef = useRef<WebSocketClient | null>(null);
-  const playerRef = useRef<GaplessPlayer | null>(null);
+  const audioChunkBufferRef = useRef<string[]>([]);
+  const isProcessingBufferRef = useRef(false);
+
+  // Queue for playback
+  const audioQueueRef = useRef<string[]>([]);
+  const isPlayingRef = useRef(false);
+  const preloadedSoundRef = useRef<Audio.Sound | null>(null);
 
   // Initialize WebSocket Client
   if (!wsClientRef.current) {
@@ -43,38 +51,146 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
   }
   const wsClient = wsClientRef.current;
 
-  // Initialize GaplessPlayer
-  if (!playerRef.current) {
-    // Use batch size 10 (~3 seconds) to minimize gaps between chunks
-    playerRef.current = new GaplessPlayer(24000, 10, (msg: string) => {
-      // console.log(`[GaplessPlayer] ${msg}`);
-    });
-    
-    playerRef.current.onIsPlayingChange = (isPlaying: boolean) => {
-      console.log(`🔊 Agent speaking status changed: ${isPlaying}`);
-      setIsAgentSpeaking(isPlaying);
-    };
-  }
-  const player = playerRef.current;
+  // Function to play the next item in the queue
+  const playNextInQueue = useCallback(async () => {
+    if (audioQueueRef.current.length === 0 && !preloadedSoundRef.current) {
+      isPlayingRef.current = false;
+      setIsAgentSpeaking(false);
+      // Once agent finishes speaking, switch back to listening mode
+      await setAudioModeForListening();
+      if (!voice.isRecording) { // Only start voice capture if it's not already running
+        await voice.start();
+      }
+      return;
+    }
 
-  // Configure Audio Mode
-  useEffect(() => {
-    async function configureAudio() {
-      try {
-        await Audio.setAudioModeAsync({
-          allowsRecordingIOS: true,
-          playsInSilentModeIOS: true,
-          staysActiveInBackground: false,
-          interruptionModeIOS: InterruptionModeIOS.DoNotMix,
-          shouldDuckAndroid: true,
-          interruptionModeAndroid: InterruptionModeAndroid.DoNotMix,
-          playThroughEarpieceAndroid: false,
-        });
-      } catch (e) {
-        console.warn('❌ Failed to configure audio mode:', e);
+    isPlayingRef.current = true;
+    setIsAgentSpeaking(true);
+    
+    let sound: Audio.Sound;
+    let fileUri: string | null = null;
+
+    try {
+      // Before playing, stop voice capture and switch to speaking audio mode
+      if (voice.isRecording) {
+        await voice.stop();
+      }
+      await setAudioModeForSpeaking();
+
+      // Use preloaded sound if available
+      if (preloadedSoundRef.current) {
+        sound = preloadedSoundRef.current;
+        preloadedSoundRef.current = null;
+        fileUri = audioQueueRef.current.shift()!;
+      } else {
+        fileUri = audioQueueRef.current.shift()!;
+        const result = await Audio.Sound.createAsync({ uri: fileUri });
+        sound = result.sound;
+      }
+
+      await sound.playAsync();
+      
+      // Start preloading the NEXT item immediately
+      if (audioQueueRef.current.length > 0 && !preloadedSoundRef.current) {
+        const nextUri = audioQueueRef.current[0];
+        Audio.Sound.createAsync({ uri: nextUri })
+          .then(({ sound: nextSound }) => {
+            preloadedSoundRef.current = nextSound;
+          })
+          .catch(e => console.warn('Failed to preload next audio:', e));
+      }
+      
+      sound.setOnPlaybackStatusUpdate(async (status) => {
+        if (status.isLoaded && status.didJustFinish) {
+          await sound.unloadAsync();
+          playNextInQueue();
+        }
+      });
+    } catch (error) {
+      console.error('Error playing audio:', error);
+      // If error, ensure we clear the preloaded ref if it matches this failure (unlikely but safe)
+      preloadedSoundRef.current = null;
+      playNextInQueue(); // Try next one even if this fails
+    }
+  }, [playNextInQueue, voice]);
+
+  // Function to process the audio chunk buffer and queue it for playback
+  const processAudioBuffer = useCallback(async (force: boolean = false) => {
+    // Target ~3s of audio at 24kHz 16-bit mono to reduce gaps
+    // 24000 Hz * 2 bytes/sample * 3s = 144000 bytes
+    // Base64 overhead is ~1.33x, so target ~192000 characters
+    const MIN_BUFFER_CHARS = 192000;
+
+    if (isProcessingBufferRef.current) return;
+    
+    const currentBuffer = audioChunkBufferRef.current;
+    if (currentBuffer.length === 0) return;
+
+    // Calculate total size of current buffer
+    const currentTotalChars = currentBuffer.reduce((acc, chunk) => acc + chunk.length, 0);
+
+    if (currentTotalChars < MIN_BUFFER_CHARS && !force) return;
+
+    isProcessingBufferRef.current = true;
+    
+    const chunksToProcess = [...audioChunkBufferRef.current];
+    audioChunkBufferRef.current = [];
+
+    try {
+      // Concatenate binary data to ensure seamless PCM stream
+      let combinedBinary = chunksToProcess.map(c => atob(c)).join('');
+
+      // Ignore very small chunks (< 1000 bytes) as they are likely just noise/overhead
+      // and cause player errors
+      if (combinedBinary.length < 1000) {
+        console.log('Skipping tiny audio chunk:', combinedBinary.length, 'bytes');
+        return;
+      }
+
+      // Ensure length is even (word-aligned for 16-bit PCM)
+      if (combinedBinary.length % 2 !== 0) {
+        combinedBinary = combinedBinary.slice(0, -1);
+      }
+
+      const combinedBase64 = btoa(combinedBinary);
+      
+      const fileUri = await savePcmToWav(combinedBase64, 24000);
+
+      // Small delay to allow file system to flush
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      // Verify file integrity before queuing
+      const fileInfo = await require('expo-file-system/legacy').getInfoAsync(fileUri);
+      if (fileInfo.exists && fileInfo.size > 44) {
+        audioQueueRef.current.push(fileUri);
+        if (!isPlayingRef.current) {
+          playNextInQueue();
+        }
+      } else {
+        console.warn('Skipping empty or invalid audio file:', fileUri);
+      }
+    } catch (error) {
+      console.error('Error processing audio buffer:', error);
+      // If we aren't playing anything, ensure we reset state
+      if (!isPlayingRef.current) {
+        setIsAgentSpeaking(false);
+      }
+    } finally {
+      isProcessingBufferRef.current = false;
+      
+      // If more data arrived while we were processing, check if we should process again immediately
+      if (audioChunkBufferRef.current.length > 0) {
+         const newTotalChars = audioChunkBufferRef.current.reduce((acc, chunk) => acc + chunk.length, 0);
+         if (newTotalChars >= MIN_BUFFER_CHARS) {
+             processAudioBuffer();
+         }
       }
     }
-    configureAudio();
+  }, [playNextInQueue]);
+
+  // Ensure player is setup (which configures audio mode)
+  useEffect(() => {
+    initializeAudioSession();
   }, []);
 
   // Cleanup on unmount
@@ -83,7 +199,9 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
       if (wsClient.isConnected()) {
         wsClient.close();
       }
-      player.reset();
+      // Clear queue and reset state
+      audioQueueRef.current = [];
+      isPlayingRef.current = false;
     };
   }, []);
 
@@ -93,9 +211,8 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
     chunkDurationMs: 300,
     debug: false,
     onChunk: (chunk) => {
-      // Only send audio if connected and agent is NOT speaking
       if (wsClient.isConnected()) {
-        if (player.isPlaying) {
+        if (isAgentSpeaking) {
           // Agent is speaking, ignore user audio to prevent echo
         } else {
           wsClient.sendJSON(chunk);
@@ -114,7 +231,6 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
       wsClient.onConnected((sessionId: string) => {
         console.log(`✓ WebSocket connected: ${sessionId}`);
         setIsConnected(true);
-        // Send ping to verify
         setTimeout(() => wsClient.sendJSON({ type: 'ping' }), 1000);
       });
 
@@ -124,7 +240,6 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
       });
 
       wsClient.onMessage((msg: any) => {
-        // Handle transcript deltas
         if (msg.type === 'transcript_delta') {
           setTranscript(prev => {
             const last = prev[prev.length - 1];
@@ -172,12 +287,13 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
       });
 
       wsClient.onAudio((msg: any) => {
-        player.addChunk(msg.data);
+        audioChunkBufferRef.current.push(msg.data);
+        processAudioBuffer();
       });
 
       if (typeof wsClient.onAudioEnd === 'function') {
         wsClient.onAudioEnd(() => {
-          player.flush();
+          processAudioBuffer(true);
         });
       }
 
@@ -185,8 +301,6 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
         console.error('WebSocket error:', error);
       });
 
-      // Determine WebSocket URL from API_BASE_URL
-      // Replace http/https with ws/wss
       const wsUrl = API_BASE_URL.replace(/^http/, 'ws') + '/ws/voice';
       
       if (!session?.access_token) {
@@ -198,43 +312,51 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
     } catch (error) {
       console.error('Connection failed:', error);
     }
-  }, [wsClient, player, session]);
+  }, [wsClient, session, processAudioBuffer]);
 
   // Start Session
   const startSession = useCallback(async () => {
-    // If not connected, connect first
+    // Ensure we don't have lingering listeners from previous sessions
+    wsClient.removeAllListeners();
+    
     if (!wsClient.isConnected()) {
       setTranscript([]);
       setLatestWisp(null);
-      player.reset();
+      audioQueueRef.current = [];
+      isPlayingRef.current = false;
+      audioChunkBufferRef.current = [];
       await connectWebSocket();
     }
     
-    // Start recording
     await voice.start();
-  }, [wsClient, connectWebSocket, voice, player]);
+  }, [wsClient, connectWebSocket, voice]);
 
   // Stop Session (End Interaction)
   const stopSession = useCallback(async () => {
     if (voice.isRecording) {
       await voice.stop();
     }
-    // Fully disconnect to end the interaction
     wsClient.close();
-    player.reset();
-    setIsConnected(false);
+    wsClient.removeAllListeners(); // Clear listeners on stop
+    audioQueueRef.current = [];
+    isPlayingRef.current = false;
     setIsAgentSpeaking(false);
-  }, [voice, wsClient, player]);
+    setIsConnected(false);
+  }, [voice, wsClient]);
 
   // Reset Session (Full Disconnect)
   const resetSession = useCallback(() => {
     voice.reset();
     wsClient.close();
-    player.reset();
+    wsClient.removeAllListeners(); // Clear listeners on reset
+    audioQueueRef.current = [];
+    isPlayingRef.current = false;
     setTranscript([]);
     setLatestWisp(null);
     setIsConnected(false);
-  }, [voice, wsClient, player]);
+    setIsAgentSpeaking(false);
+    audioChunkBufferRef.current = [];
+  }, [voice, wsClient]);
 
   return {
     isListening: voice.isRecording,

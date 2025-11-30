@@ -158,7 +158,7 @@ export function useVoiceCapture(options: UseVoiceCaptureOptions = {}): UseVoiceC
         allowsRecordingIOS: true,
         playsInSilentModeIOS: true,
         // PlayAndRecord is required for simultaneous recording and playback
-        staysActiveInBackground: false, // Disabled as we don't have background audio entitlement
+        staysActiveInBackground: true,
         interruptionModeIOS: InterruptionModeIOS.DoNotMix,
         shouldDuckAndroid: true,
         interruptionModeAndroid: InterruptionModeAndroid.DoNotMix,
@@ -259,9 +259,15 @@ export function useVoiceCapture(options: UseVoiceCaptureOptions = {}): UseVoiceC
       return;
     }
 
-    if (isRecording) {
-      log('Already recording');
-      return;
+    // Ensure any previous recording is fully unloaded
+    if (recordingRef.current) {
+      log('Unloading previous recording before starting new one...');
+      try {
+        await recordingRef.current.stopAndUnloadAsync();
+      } catch (e) {
+        // Ignore error if already unloaded
+      }
+      recordingRef.current = null;
     }
 
     try {
@@ -273,9 +279,6 @@ export function useVoiceCapture(options: UseVoiceCaptureOptions = {}): UseVoiceC
       if (!hasPermission) {
         throw new Error('Cannot start recording without microphone permission');
       }
-
-      // Setup audio mode
-      await setupAudioMode();
 
       // Configure recording options
       const recordingOptions: Audio.RecordingOptions = {
@@ -334,17 +337,12 @@ export function useVoiceCapture(options: UseVoiceCaptureOptions = {}): UseVoiceC
       handleError(err as Error);
       setIsRecording(false);
     }
-  }, [enabled, isRecording, isPaused, sampleRate, chunkDurationMs, requestPermissions, setupAudioMode, processAudioChunks, log, handleError]);
+  }, [enabled, isPaused, sampleRate, chunkDurationMs, requestPermissions, setupAudioMode, processAudioChunks, log, handleError]);
 
   /**
    * Stop recording
    */
   const stop = useCallback(async () => {
-    if (!isRecording) {
-      log('Not recording');
-      return;
-    }
-
     try {
       log('Stopping recording...');
 
@@ -361,8 +359,11 @@ export function useVoiceCapture(options: UseVoiceCaptureOptions = {}): UseVoiceC
         // Process any remaining data (force flush)
         await processAudioChunks(true);
         
+        recordingRef.current = null; // Clear ref
         log('✓ Recording stopped');
         log(`Total chunks: ${chunkCount}, Duration: ${duration}ms`);
+      } else {
+        log('No active recording to stop');
       }
 
       setIsRecording(false);
@@ -372,7 +373,7 @@ export function useVoiceCapture(options: UseVoiceCaptureOptions = {}): UseVoiceC
       log('Error stopping recording:', err);
       handleError(err as Error);
     }
-  }, [isRecording, chunkCount, duration, processAudioChunks, log, handleError]);
+  }, [chunkCount, duration, processAudioChunks, log, handleError]);
 
   /**
    * Pause recording (stops sending chunks but keeps recording)
