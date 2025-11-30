@@ -1,12 +1,12 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { Audio, InterruptionModeIOS, InterruptionModeAndroid } from 'expo-av';
-import TrackPlayer, { Event, State } from 'react-native-track-player';
+import { Audio } from 'expo-av';
 import { useVoiceCapture } from './useVoiceCapture';
 import { WebSocketClient } from '@/lib/websocket';
 import { API_BASE_URL } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
-import { setupPlayer, addTrack, resetPlayer } from '@/lib/trackPlayerUtils';
 import { savePcmToWav } from '@/lib/audioUtils';
+import { initializeAudioSession, setAudioModeForSpeaking, setAudioModeForListening } from '@/lib/audioConfig';
+
 
 export interface TranscriptItem {
   role: 'user' | 'agent';
@@ -56,6 +56,11 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
     if (audioQueueRef.current.length === 0 && !preloadedSoundRef.current) {
       isPlayingRef.current = false;
       setIsAgentSpeaking(false);
+      // Once agent finishes speaking, switch back to listening mode
+      await setAudioModeForListening();
+      if (!voice.isRecording) { // Only start voice capture if it's not already running
+        await voice.start();
+      }
       return;
     }
 
@@ -66,14 +71,16 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
     let fileUri: string | null = null;
 
     try {
+      // Before playing, stop voice capture and switch to speaking audio mode
+      if (voice.isRecording) {
+        await voice.stop();
+      }
+      await setAudioModeForSpeaking();
+
       // Use preloaded sound if available
       if (preloadedSoundRef.current) {
         sound = preloadedSoundRef.current;
         preloadedSoundRef.current = null;
-        // If we used the preloaded sound, we need to make sure we shift the queue if it wasn't already
-        // The preloading logic below assumes queue[0] is the *next* one to preload. 
-        // So if we play preloaded, it corresponds to the item that *was* at queue[0] when we preloaded.
-        // Let's simplify: queue always holds URIs. preloadedSound holds the object for queue[0].
         fileUri = audioQueueRef.current.shift()!;
       } else {
         fileUri = audioQueueRef.current.shift()!;
@@ -105,7 +112,7 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
       preloadedSoundRef.current = null;
       playNextInQueue(); // Try next one even if this fails
     }
-  }, []);
+  }, [playNextInQueue, voice]);
 
   // Function to process the audio chunk buffer and queue it for playback
   const processAudioBuffer = useCallback(async (force: boolean = false) => {
@@ -183,7 +190,7 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
 
   // Ensure player is setup (which configures audio mode)
   useEffect(() => {
-    setupPlayer();
+    initializeAudioSession();
   }, []);
 
   // Cleanup on unmount
