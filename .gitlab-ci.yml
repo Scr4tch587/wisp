@@ -21,12 +21,14 @@ run_tests:
     GIT_CLEAN_FLAGS: -ffdx -e __pycache__ -e .pytest_cache
 
   script:
-    - echo "Running tests inside a python:3.14 container..."
+    - echo "Cleaning up docker system to free space..."
+    - docker system prune -af
+    - echo "Running tests inside a python:3.13-slim container..."
     - |
       docker run --rm \
         -v "$CI_PROJECT_DIR:$CI_PROJECT_DIR" \
         -w "$CI_PROJECT_DIR" \
-        python:3.14 \
+        python:3.13-slim \
         bash -c "
           set -e;
           echo --- Upgrading pip ---;
