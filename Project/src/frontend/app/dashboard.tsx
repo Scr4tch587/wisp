@@ -15,7 +15,10 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Stack, useRouter } from 'expo-router';
-import { Animated, Pressable, View, Modal, ScrollView, Dimensions, Platform, Keyboard, KeyboardEvent, TouchableWithoutFeedback, Easing, TextInput, KeyboardAvoidingView } from 'react-native';
+import { useAuth } from '@/lib/auth-context';
+import { fetchWisps, updateWisp, updateParsedVersion, deleteWisp, formatRelativeTime, type Wisp } from '@/lib/api';
+import { Animated, Pressable, View, Modal, ScrollView, Dimensions, Platform, Keyboard, KeyboardEvent, TouchableWithoutFeedback, Easing, TextInput, KeyboardAvoidingView, StyleSheet } from 'react-native';
+import Markdown from 'react-native-markdown-display';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GestureDetector, Gesture } from 'react-native-gesture-handler';
 import ReanimatedAnimated, { FadeIn, FadeOut, SlideInUp, SlideOutUp } from 'react-native-reanimated';
@@ -27,7 +30,10 @@ import {
   SettingsIcon,
   XIcon,
   MoreVerticalIcon,
+  ChevronDownIcon,
+  ChevronUpIcon,
 } from 'lucide-react-native';
+import { useVoiceAgent } from '@/hooks/useVoiceAgent';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const KEYBOARD_INPUT_SPACING = 0;
@@ -105,23 +111,152 @@ const getPriorityColor = (priority: string) => {
 const getStatusColor = (status: string) => {
   switch (status) {
     case 'done': return { bg: '#D1FAE5', text: '#059669' }; // Green
-    case 'in-progress': return { bg: '#E0E7FF', text: '#4F46E5' }; // Indigo
+    case 'in_progress': return { bg: '#E0E7FF', text: '#4F46E5' }; // Indigo
     case 'pending': return { bg: '#F3F4F6', text: '#6B7280' }; // Gray
     default: return { bg: '#F3F4F6', text: '#6B7280' };
   }
 };
 
+// Helper to format status for display (in_progress -> In Progress)
+const formatStatus = (status: string) => {
+  return status.split('_').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+};
+
+// Markdown styles for rendering descriptions
+const markdownStyles = StyleSheet.create({
+  body: {
+    fontFamily: 'Manrope_400Regular',
+    fontSize: 16,
+    color: '#000000',
+    lineHeight: 24,
+  },
+  heading1: {
+    fontFamily: 'Manrope_700Bold',
+    fontSize: 24,
+    marginTop: 16,
+    marginBottom: 8,
+  },
+  heading2: {
+    fontFamily: 'Manrope_600SemiBold',
+    fontSize: 20,
+    marginTop: 12,
+    marginBottom: 6,
+  },
+  heading3: {
+    fontFamily: 'Manrope_600SemiBold',
+    fontSize: 18,
+    marginTop: 8,
+    marginBottom: 4,
+  },
+  bullet_list: {
+    marginVertical: 8,
+  },
+  ordered_list: {
+    marginVertical: 8,
+  },
+  list_item: {
+    marginVertical: 4,
+  },
+  strong: {
+    fontFamily: 'Manrope_700Bold',
+  },
+  em: {
+    fontStyle: 'italic',
+  },
+  code_inline: {
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+    backgroundColor: '#F3F4F6',
+    paddingHorizontal: 4,
+    paddingVertical: 2,
+    borderRadius: 4,
+    fontSize: 14,
+  },
+  code_block: {
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+    backgroundColor: '#F3F4F6',
+    padding: 12,
+    borderRadius: 8,
+    fontSize: 14,
+    marginVertical: 8,
+  },
+  blockquote: {
+    borderLeftWidth: 4,
+    borderLeftColor: '#E5E5E5',
+    paddingLeft: 12,
+    marginVertical: 8,
+    opacity: 0.8,
+  },
+  link: {
+    color: '#4B4ACF',
+  },
+});
+
+// Helper type for UI display
+type DisplayWisp = {
+  id: string;
+  parsedVersionId: string | null; // ID of the first parsed version for updates
+  title: string;
+  description: string;
+  transcript: string;
+  timestamp: string; // Formatted relative time (e.g., "2m ago", "1h ago")
+  priority: 'low' | 'medium' | 'high';
+  status: string;
+};
+
 export default function DashboardScreen() {
   const router = useRouter();
-  const [isRecording, setIsRecording] = React.useState(false);
+  const { session } = useAuth();
+  
+  const {
+    isListening: isRecording,
+    isAgentSpeaking,
+    startSession,
+    stopSession,
+    latestWisp
+  } = useVoiceAgent();
+
+  // Effect to handle new wisps from voice agent
+  React.useEffect(() => {
+    if (latestWisp) {
+      const pv = latestWisp.parsed_versions?.[0];
+      const newDisplayWisp: DisplayWisp = {
+        id: latestWisp.id,
+        parsedVersionId: pv?.id || null,
+        title: pv?.title || 'Untitled Wisp',
+        description: pv?.description || '',
+        transcript: latestWisp.transcript || '',
+        timestamp: 'just now',
+        priority: (pv?.priority as any) || 'medium',
+        status: latestWisp.status,
+      };
+
+      setWisps(prev => {
+        // Check if already exists to avoid duplicates
+        const exists = prev.find(w => w.id === newDisplayWisp.id);
+        if (exists) {
+            return prev.map(w => w.id === newDisplayWisp.id ? newDisplayWisp : w);
+        }
+        return [newDisplayWisp, ...prev];
+      });
+    }
+  }, [latestWisp]);
+
   const [chatInput, setChatInput] = React.useState('');
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   const [modalVisible, setModalVisible] = React.useState(false);
-  const [selectedWisp, setSelectedWisp] = React.useState<typeof RECENT_WISPS[0] | null>(null);
+  const [selectedWisp, setSelectedWisp] = React.useState<DisplayWisp | null>(null);
   const [wispTitle, setWispTitle] = React.useState('');
   const [wispDescription, setWispDescription] = React.useState('');
   const [transcriptModalVisible, setTranscriptModalVisible] = React.useState(false);
   const [detailScrollY, setDetailScrollY] = React.useState(0);
+  const [priorityDropdownOpen, setPriorityDropdownOpen] = React.useState(false);
+  const [statusDropdownOpen, setStatusDropdownOpen] = React.useState(false);
+
+  // Real data state
+  const [wisps, setWisps] = React.useState<DisplayWisp[]>([]);
+  const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState<string | null>(null);
+
   const slideAnim = React.useRef(new Animated.Value(-SCREEN_WIDTH * 0.8)).current;
   const backdropOpacity = React.useRef(new Animated.Value(0)).current;
   const cardsTranslateY = React.useRef(new Animated.Value(0)).current;
@@ -130,6 +265,103 @@ export default function DashboardScreen() {
   const insets = useSafeAreaInsets();
   const isIOS = Platform.OS === 'ios';
   const showFloatingChrome = detailScrollY > 12;
+
+  // Save current wisp changes to backend
+  const saveCurrentWisp = React.useCallback(async () => {
+    if (!selectedWisp || !selectedWisp.parsedVersionId || !session?.access_token) {
+      return;
+    }
+
+    // Check if anything changed
+    const titleChanged = wispTitle !== selectedWisp.title;
+    const descriptionChanged = wispDescription !== selectedWisp.description;
+
+    if (!titleChanged && !descriptionChanged) {
+      return;
+    }
+
+    try {
+      const updates: { title?: string; description?: string } = {};
+      if (titleChanged) updates.title = wispTitle;
+      if (descriptionChanged) updates.description = wispDescription;
+
+      await updateParsedVersion(
+        selectedWisp.id,
+        selectedWisp.parsedVersionId,
+        updates,
+        session.access_token
+      );
+
+      // Update local state - move to top and update timestamp
+      const updatedWisp = {
+        ...selectedWisp,
+        title: wispTitle,
+        description: wispDescription,
+        timestamp: 'just now'
+      };
+      setSelectedWisp(updatedWisp);
+      setWisps(prev => {
+        const filtered = prev.filter(w => w.id !== selectedWisp.id);
+        return [updatedWisp, ...filtered];
+      });
+
+      console.log('Wisp saved successfully');
+    } catch (err) {
+      console.error('Failed to save wisp:', err);
+      // Could show a toast here
+    }
+  }, [selectedWisp, wispTitle, wispDescription, session?.access_token]);
+
+  // Auto-save after 2 seconds of no typing
+  React.useEffect(() => {
+    if (!selectedWisp) return;
+
+    const timer = setTimeout(() => {
+      saveCurrentWisp();
+    }, 2000);
+
+    return () => clearTimeout(timer);
+  }, [wispTitle, wispDescription, saveCurrentWisp, selectedWisp]);
+
+  // Fetch wisps on mount
+  React.useEffect(() => {
+    async function loadWisps() {
+      if (!session?.access_token) {
+        setLoading(false);
+        return;
+      }
+
+      try {
+        setLoading(true);
+        const data = await fetchWisps(session.access_token);
+
+        // Transform API data to display format
+        const displayWisps: DisplayWisp[] = data.map((wisp) => {
+          const firstParsed = wisp.parsed_versions[0];
+          return {
+            id: wisp.id,
+            parsedVersionId: firstParsed?.id ?? null,
+            title: firstParsed?.title ?? 'Untitled Wisp',
+            description: firstParsed?.description ?? '',
+            transcript: wisp.transcript ?? '',
+            timestamp: formatRelativeTime(wisp.updated_at),
+            priority: firstParsed?.priority ?? 'medium',
+            status: wisp.status, // Now directly uses pending, in_progress, done
+          };
+        });
+
+        setWisps(displayWisps);
+        setError(null);
+      } catch (err) {
+        console.error('Failed to fetch wisps:', err);
+        setError('Failed to load wisps');
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    loadWisps();
+  }, [session?.access_token]);
 
   const animateKeyboard = React.useCallback(
     (offset: number, duration = 220) => {
@@ -299,7 +531,7 @@ export default function DashboardScreen() {
               <View className="flex-1 items-center justify-center px-4" style={{ paddingTop: 40, paddingBottom: 20 }}>
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => setIsRecording((prev) => !prev)}
+                  onPress={() => isRecording ? stopSession() : startSession()}
                   onPressIn={() => {
                     longPressTimer.current = setTimeout(() => {
                       setTranscriptModalVisible(true);
@@ -382,7 +614,7 @@ export default function DashboardScreen() {
                   </ReanimatedAnimated.View>
                 ) : null}
                 <Pressable
-                  onPress={() => setIsRecording((prev) => !prev)}
+                  onPress={() => isRecording ? stopSession() : startSession()}
                   onPressIn={() => {
                     longPressTimer.current = setTimeout(() => {
                       setTranscriptModalVisible(true);
@@ -467,7 +699,7 @@ export default function DashboardScreen() {
                 scrollEventThrottle={16}>
                   {/* Content area */}
                   <View className="flex-1">
-                    {/* Editable Title */}
+                    {/* Editable Title - multiline allowed in detail view */}
                     <TextInput
                       value={wispTitle}
                       onChangeText={setWispTitle}
@@ -484,23 +716,145 @@ export default function DashboardScreen() {
                       scrollEnabled={false}
                     />
 
-                    {/* Priority and Status Pills */}
+                    {/* Priority and Status Dropdowns */}
                     {selectedWisp && (
                       <View className="flex-row gap-2 mb-4">
-                        <View style={{ backgroundColor: getPriorityColor(selectedWisp.priority).bg }} className="rounded-full px-3 py-1">
-                          <Text className="text-xs font-semibold" style={{ color: getPriorityColor(selectedWisp.priority).text, fontFamily: 'Manrope_600SemiBold' }}>
-                            Priority: {selectedWisp.priority.charAt(0).toUpperCase() + selectedWisp.priority.slice(1)}
-                          </Text>
-                        </View>
-                        <View style={{ backgroundColor: getStatusColor(selectedWisp.status).bg }} className="rounded-full px-3 py-1">
-                          <Text className="text-xs font-semibold" style={{ color: getStatusColor(selectedWisp.status).text, fontFamily: 'Manrope_600SemiBold' }}>
-                            Status: {selectedWisp.status.split('-').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ')}
-                          </Text>
-                        </View>
+                        {/* Priority Dropdown */}
+                        <DropdownMenu onOpenChange={setPriorityDropdownOpen}>
+                          <DropdownMenuTrigger asChild>
+                            <Pressable style={{ backgroundColor: getPriorityColor(selectedWisp.priority).bg }} className="flex-row items-center rounded-full px-3 py-1 gap-1">
+                              <Text className="text-xs font-semibold" style={{ color: getPriorityColor(selectedWisp.priority).text, fontFamily: 'Manrope_600SemiBold' }}>
+                                Priority: {selectedWisp.priority.charAt(0).toUpperCase() + selectedWisp.priority.slice(1)}
+                              </Text>
+                              {priorityDropdownOpen ? (
+                                <ChevronUpIcon size={12} color={getPriorityColor(selectedWisp.priority).text} />
+                              ) : (
+                                <ChevronDownIcon size={12} color={getPriorityColor(selectedWisp.priority).text} />
+                              )}
+                            </Pressable>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent insets={{ top: insets.top, bottom: insets.bottom, left: 4, right: 4 }} className="w-40">
+                            <DropdownMenuLabel>
+                              <Text>Set Priority</Text>
+                            </DropdownMenuLabel>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem onPress={async () => {
+                              if (!selectedWisp.parsedVersionId || !session?.access_token) return;
+                              try {
+                                await updateParsedVersion(selectedWisp.id, selectedWisp.parsedVersionId, { priority: 'low' }, session.access_token);
+                                const updatedWisp = { ...selectedWisp, priority: 'low' as const, timestamp: 'just now' };
+                                setSelectedWisp(updatedWisp);
+                                setWisps(prev => {
+                                  const updated = prev.map(w => w.id === selectedWisp.id ? updatedWisp : w);
+                                  return [updatedWisp, ...updated.filter(w => w.id !== selectedWisp.id)];
+                                });
+                              } catch (err) { console.error('Failed to update priority:', err); }
+                            }}>
+                              <Text style={{ color: '#2563EB' }}>Low</Text>
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onPress={async () => {
+                              if (!selectedWisp.parsedVersionId || !session?.access_token) return;
+                              try {
+                                await updateParsedVersion(selectedWisp.id, selectedWisp.parsedVersionId, { priority: 'medium' }, session.access_token);
+                                const updatedWisp = { ...selectedWisp, priority: 'medium' as const, timestamp: 'just now' };
+                                setSelectedWisp(updatedWisp);
+                                setWisps(prev => {
+                                  const updated = prev.map(w => w.id === selectedWisp.id ? updatedWisp : w);
+                                  return [updatedWisp, ...updated.filter(w => w.id !== selectedWisp.id)];
+                                });
+                              } catch (err) { console.error('Failed to update priority:', err); }
+                            }}>
+                              <Text style={{ color: '#D97706' }}>Medium</Text>
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onPress={async () => {
+                              if (!selectedWisp.parsedVersionId || !session?.access_token) return;
+                              try {
+                                await updateParsedVersion(selectedWisp.id, selectedWisp.parsedVersionId, { priority: 'high' }, session.access_token);
+                                const updatedWisp = { ...selectedWisp, priority: 'high' as const, timestamp: 'just now' };
+                                setSelectedWisp(updatedWisp);
+                                setWisps(prev => {
+                                  const updated = prev.map(w => w.id === selectedWisp.id ? updatedWisp : w);
+                                  return [updatedWisp, ...updated.filter(w => w.id !== selectedWisp.id)];
+                                });
+                              } catch (err) { console.error('Failed to update priority:', err); }
+                            }}>
+                              <Text style={{ color: '#DC2626' }}>High</Text>
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+
+                        {/* Status Dropdown */}
+                        <DropdownMenu onOpenChange={setStatusDropdownOpen}>
+                          <DropdownMenuTrigger asChild>
+                            <Pressable style={{ backgroundColor: getStatusColor(selectedWisp.status).bg }} className="flex-row items-center rounded-full px-3 py-1 gap-1">
+                              <Text className="text-xs font-semibold" style={{ color: getStatusColor(selectedWisp.status).text, fontFamily: 'Manrope_600SemiBold' }}>
+                                Status: {formatStatus(selectedWisp.status)}
+                              </Text>
+                              {statusDropdownOpen ? (
+                                <ChevronUpIcon size={12} color={getStatusColor(selectedWisp.status).text} />
+                              ) : (
+                                <ChevronDownIcon size={12} color={getStatusColor(selectedWisp.status).text} />
+                              )}
+                            </Pressable>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent insets={{ top: insets.top, bottom: insets.bottom, left: 4, right: 4 }} className="w-40">
+                            <DropdownMenuLabel>
+                              <Text>Set Status</Text>
+                            </DropdownMenuLabel>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem onPress={async () => {
+                              if (!session?.access_token) return;
+                              try {
+                                await updateWisp(selectedWisp.id, { status: 'pending' }, session.access_token);
+                                const updatedWisp = { ...selectedWisp, status: 'pending', timestamp: 'just now' };
+                                setSelectedWisp(updatedWisp);
+                                setWisps(prev => {
+                                  const updated = prev.map(w => w.id === selectedWisp.id ? updatedWisp : w);
+                                  return [updatedWisp, ...updated.filter(w => w.id !== selectedWisp.id)];
+                                });
+                              } catch (err) { console.error('Failed to update status:', err); }
+                            }}>
+                              <Text style={{ color: '#6B7280' }}>Pending</Text>
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onPress={async () => {
+                              if (!session?.access_token) return;
+                              try {
+                                await updateWisp(selectedWisp.id, { status: 'in_progress' }, session.access_token);
+                                const updatedWisp = { ...selectedWisp, status: 'in_progress', timestamp: 'just now' };
+                                setSelectedWisp(updatedWisp);
+                                setWisps(prev => {
+                                  const updated = prev.map(w => w.id === selectedWisp.id ? updatedWisp : w);
+                                  return [updatedWisp, ...updated.filter(w => w.id !== selectedWisp.id)];
+                                });
+                              } catch (err) { console.error('Failed to update status:', err); }
+                            }}>
+                              <Text style={{ color: '#4F46E5' }}>In Progress</Text>
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onPress={async () => {
+                              if (!session?.access_token) return;
+                              try {
+                                await updateWisp(selectedWisp.id, { status: 'done' }, session.access_token);
+                                const updatedWisp = { ...selectedWisp, status: 'done', timestamp: 'just now' };
+                                setSelectedWisp(updatedWisp);
+                                setWisps(prev => {
+                                  const updated = prev.map(w => w.id === selectedWisp.id ? updatedWisp : w);
+                                  return [updatedWisp, ...updated.filter(w => w.id !== selectedWisp.id)];
+                                });
+                              } catch (err) { console.error('Failed to update status:', err); }
+                            }}>
+                              <Text style={{ color: '#059669' }}>Done</Text>
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                       </View>
                     )}
 
-                    {/* Editable Description */}
+                    {/* Editable Description with Markdown Rendering
+
+                        TODO: Add rich text editor for users who don't know markdown
+                        For now: users edit raw markdown, it renders nicely
+                        The AI agent generates markdown formatting automatically
+                    */}
                     <TextInput
                       value={wispDescription}
                       onChangeText={setWispDescription}
@@ -517,6 +871,18 @@ export default function DashboardScreen() {
                       multiline
                       scrollEnabled={false}
                     />
+
+                    {/* Markdown Preview - shows rendered version below the editor */}
+                    {wispDescription.trim() !== '' && (
+                      <View style={{ marginTop: 16, paddingTop: 16, borderTopWidth: 1, borderTopColor: '#E5E5E5' }}>
+                        <Text style={{ fontFamily: 'Manrope_500Medium', fontSize: 12, color: '#737373', marginBottom: 8 }}>
+                          Preview
+                        </Text>
+                        <Markdown style={markdownStyles}>
+                          {wispDescription}
+                        </Markdown>
+                      </View>
+                    )}
                   </View>
               </ScrollView>
               </View>
@@ -525,7 +891,30 @@ export default function DashboardScreen() {
         </View>
       </TouchableWithoutFeedback>
 
-      {/* Bottom Chat Input - translates with keyboard */}
+      {/*
+        ============================================================================
+        CHAT INPUT - NOT YET IMPLEMENTED
+        ============================================================================
+
+        This chatbar is meant to send text messages to the Wisp AI agent.
+        The same OpenAI Realtime API agent that handles voice can also handle text!
+
+        Implementation needed:
+        1. Connect to WebSocket at /api/v1/voice/ws (same endpoint as voice)
+        2. Send text messages through the websocket instead of audio
+        3. Receive text responses back from the agent
+        4. The agent will call the same tools (generate_wisp, edit_parsed_version, etc.)
+
+        The OpenAI Realtime API supports both audio AND text input/output.
+        So users can either:
+        - Tap the orb to speak (voice mode)
+        - Type in this chatbar (text mode)
+
+        Both use the same agent, tools, and wisp_service.
+
+        For now this is just a placeholder UI.
+        ============================================================================
+      */}
       <Animated.View
         style={{
           backgroundColor: '#FFFFFF',
@@ -545,7 +934,9 @@ export default function DashboardScreen() {
               size="icon"
               className="h-8 w-8 rounded-lg bg-primary"
               onPress={() => {
+                // TODO: Send chatInput to WebSocket agent
                 if (chatInput.trim()) {
+                  console.log('TODO: Send to agent:', chatInput);
                   setChatInput('');
                 }
               }}>
@@ -611,7 +1002,8 @@ export default function DashboardScreen() {
                 {/* New Wisp Button */}
                 <View className="px-4 py-3">
                   <Button
-                    onPress={() => {
+                    onPress={async () => {
+                      await saveCurrentWisp();
                       setSelectedWisp(null);
                       setWispTitle('');
                       setWispDescription('');
@@ -629,58 +1021,80 @@ export default function DashboardScreen() {
 
                 {/* Recent Wisps List */}
                 <ScrollView className="flex-1 px-2 py-1 border-t border-border">
-                  {RECENT_WISPS.map((wisp) => {
-                    const priorityColor = getPriorityColor(wisp.priority);
-                    const statusColor = getStatusColor(wisp.status);
+                  {loading ? (
+                    <View className="items-center justify-center py-8">
+                      <Text style={{ fontFamily: 'Manrope_400Regular', color: '#737373' }}>
+                        Loading wisps...
+                      </Text>
+                    </View>
+                  ) : error ? (
+                    <View className="items-center justify-center py-8">
+                      <Text style={{ fontFamily: 'Manrope_400Regular', color: '#DC2626' }}>
+                        {error}
+                      </Text>
+                    </View>
+                  ) : wisps.length === 0 ? (
+                    <View className="items-center justify-center py-8">
+                      <Text style={{ fontFamily: 'Manrope_400Regular', color: '#737373' }}>
+                        No wisps yet
+                      </Text>
+                    </View>
+                  ) : (
+                    wisps.map((wisp) => {
+                      const priorityColor = getPriorityColor(wisp.priority);
+                      const statusColor = getStatusColor(wisp.status);
 
-                    return (
-                      <Pressable
-                        key={wisp.id}
-                        onPress={() => {
-                          setSelectedWisp(wisp);
-                          setWispTitle(wisp.title);
-                          setWispDescription(wisp.description);
-                          setDrawerOpen(false);
-                        }}
-                        className="rounded-lg px-3 py-2 active:bg-secondary">
-                        <View className="flex-1">
-                          <Text
-                            className="text-sm"
-                            style={{ fontFamily: 'Manrope_500Medium', color: '#000000' }}>
-                            {wisp.title}
-                          </Text>
-
-                          {/* Priority and Status Pills */}
-                          <View className="flex-row gap-2 mt-1.5">
-                            <View style={{ backgroundColor: priorityColor.bg }} className="rounded-full px-2 py-0.5">
-                              <Text className="text-[10px] font-semibold" style={{ color: priorityColor.text }}>
-                                Priority: {wisp.priority.charAt(0).toUpperCase() + wisp.priority.slice(1)}
-                              </Text>
-                            </View>
-                            <View style={{ backgroundColor: statusColor.bg }} className="rounded-full px-2 py-0.5">
-                              <Text className="text-[10px] font-semibold" style={{ color: statusColor.text }}>
-                                Status: {wisp.status.split('-').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ')}
-                              </Text>
-                            </View>
-                          </View>
-
-                          {wisp.preview && (
+                      return (
+                        <Pressable
+                          key={wisp.id}
+                          onPress={async () => {
+                            await saveCurrentWisp();
+                            setSelectedWisp(wisp);
+                            setWispTitle(wisp.title);
+                            setWispDescription(wisp.description);
+                            setDrawerOpen(false);
+                          }}
+                          className="rounded-lg px-3 py-2 active:bg-secondary">
+                          <View className="flex-1">
                             <Text
-                              className="mt-1.5 text-xs"
-                              numberOfLines={2}
-                              style={{ fontFamily: 'Manrope_400Regular', color: '#737373' }}>
-                              {wisp.preview}
+                              className="text-sm"
+                              numberOfLines={1}
+                              style={{ fontFamily: 'Manrope_500Medium', color: '#000000' }}>
+                              {wisp.title}
                             </Text>
-                          )}
-                          <Text
-                            className="mt-1 text-xs"
-                            style={{ fontFamily: 'Manrope_400Regular', color: '#737373' }}>
-                            {wisp.timestamp}
-                          </Text>
-                        </View>
-                      </Pressable>
-                    );
-                  })}
+
+                            {/* Priority and Status Pills */}
+                            <View className="flex-row gap-2 mt-1.5">
+                              <View style={{ backgroundColor: priorityColor.bg }} className="rounded-full px-2 py-0.5">
+                                <Text className="text-[10px] font-semibold" style={{ color: priorityColor.text }}>
+                                  Priority: {wisp.priority.charAt(0).toUpperCase() + wisp.priority.slice(1)}
+                                </Text>
+                              </View>
+                              <View style={{ backgroundColor: statusColor.bg }} className="rounded-full px-2 py-0.5">
+                                <Text className="text-[10px] font-semibold" style={{ color: statusColor.text }}>
+                                  Status: {formatStatus(wisp.status)}
+                                </Text>
+                              </View>
+                            </View>
+
+                            {wisp.description && (
+                              <Text
+                                className="mt-1.5 text-xs"
+                                numberOfLines={2}
+                                style={{ fontFamily: 'Manrope_400Regular', color: '#737373' }}>
+                                {wisp.description}
+                              </Text>
+                            )}
+                            <Text
+                              className="mt-1 text-xs"
+                              style={{ fontFamily: 'Manrope_400Regular', color: '#737373' }}>
+                              {wisp.timestamp}
+                            </Text>
+                          </View>
+                        </Pressable>
+                      );
+                    })
+                  )}
                 </ScrollView>
 
                 {/* Settings Footer */}

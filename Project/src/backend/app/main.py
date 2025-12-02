@@ -1,7 +1,17 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from dotenv import load_dotenv
+import os
+
+# Load environment variables from .env file
+load_dotenv()
+
 from app.api import voice, wisps, notion
 from app.core.config import settings
+
+# Ensure OpenAI API key is set in environment for the SDK
+if settings.OPENAI_API_KEY and not os.getenv("OPENAI_API_KEY"):
+    os.environ["OPENAI_API_KEY"] = settings.OPENAI_API_KEY
 
 app = FastAPI(
     title="Wisp Backend API",

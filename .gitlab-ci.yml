@@ -18,30 +18,20 @@ variables:
 
 run_tests:
   stage: test
-  before_script:
-    - echo "=== Cleaning Docker and workspace ==="
-    - docker system prune -af || true
-    - docker volume prune -f || true
-    - docker builder prune -af || true
-
-    # Fully delete workspace (root inside container)
-    - echo "=== Deleting workspace (root) ==="
-    - docker run --rm -v "$CI_PROJECT_DIR:$CI_PROJECT_DIR" -w "$CI_PROJECT_DIR" alpine sh -c "rm -rf ./* ./.??* || true"
-
-    # Re-clone clean repository
-    - echo "=== Re-cloning repo ==="
-    - git clone "$CI_REPOSITORY_URL" "$CI_PROJECT_DIR"
-    - cd "$CI_PROJECT_DIR"
-    - git checkout "$CI_COMMIT_SHA"
+  # This job runs on a shell executor and uses Docker to run tests in a container.
+  variables:
+    # Tell git to ignore permission errors when cleaning (skip files it can't delete)
+    GIT_CLEAN_FLAGS: -ffdx -e __pycache__ -e .pytest_cache
 
   script:
-    - echo "=== Running tests ==="
+    - echo "Cleaning up docker system to free space..."
+    - docker system prune -af
+    - echo "Running tests inside a python:3.13-slim container..."
     - |
       docker run --rm \
         -v "$CI_PROJECT_DIR:$CI_PROJECT_DIR" \
-        -v "gitlab-runner-pip-cache:/root/.cache/pip" \
         -w "$CI_PROJECT_DIR" \
-        python:3.14 \
+        python:3.13-slim \
         bash -c "
           set -e;
           pip install --upgrade pip;
