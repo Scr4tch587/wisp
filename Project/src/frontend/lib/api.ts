@@ -2,7 +2,7 @@ import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
 const getApiBaseUrl = () => {
-  return 'https://rodrigo-clerklike-shudderingly.ngrok-free.dev/api/v1';
+  return process.env.EXPO_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
 };
 
 export const API_BASE_URL = getApiBaseUrl();
