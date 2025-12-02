@@ -19,20 +19,16 @@ run_tests:
   variables:
     # Tell git to ignore permission errors when cleaning (skip files it can't delete)
     GIT_CLEAN_FLAGS: -ffdx -e __pycache__ -e .pytest_cache
-  before_script:
-    # Clean up __pycache__ and .pytest_cache from previous runs (owned by Docker root user)
-    # This runs AFTER git checkout, so we clean up what git couldn't delete
-    - echo "Cleaning up cache directories that git couldn't remove..."
-    - docker run --rm -v "$CI_PROJECT_DIR:$CI_PROJECT_DIR" -w "$CI_PROJECT_DIR" python:3.14 bash -c "find . -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true"
-    - docker run --rm -v "$CI_PROJECT_DIR:$CI_PROJECT_DIR" -w "$CI_PROJECT_DIR" python:3.14 bash -c "find . -type d -name .pytest_cache -exec rm -rf {} + 2>/dev/null || true"
+
   script:
-    - echo "Running tests inside a python:3.14 container..."
+    - echo "Cleaning up docker system to free space..."
+    - docker system prune -af
+    - echo "Running tests inside a python:3.13-slim container..."
     - |
       docker run --rm \
         -v "$CI_PROJECT_DIR:$CI_PROJECT_DIR" \
-        -v "gitlab-runner-pip-cache:/root/.cache/pip" \
         -w "$CI_PROJECT_DIR" \
-        python:3.14 \
+        python:3.13-slim \
         bash -c "
           set -e;
           echo --- Upgrading pip ---;
@@ -44,11 +40,6 @@ run_tests:
           cd $CI_PROJECT_DIR/$TESTS_DIR;
           pytest -v;
         "
-  after_script:
-    # Clean up __pycache__ after tests (so next run doesn't have permission issues)
-    - echo "Cleaning up cache directories after tests..."
-    - docker run --rm -v "$CI_PROJECT_DIR:$CI_PROJECT_DIR" -w "$CI_PROJECT_DIR" python:3.14 bash -c "find . -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true"
-    - docker run --rm -v "$CI_PROJECT_DIR:$CI_PROJECT_DIR" -w "$CI_PROJECT_DIR" python:3.14 bash -c "find . -type d -name .pytest_cache -exec rm -rf {} + 2>/dev/null || true"
   rules:
     # Run tests on all branches
     - if: $CI_PIPELINE_SOURCE == "push"
