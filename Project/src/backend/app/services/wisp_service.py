@@ -28,8 +28,21 @@ class WispService:
         # Initialize Supabase client from config
         # FIXME: Add proper test mocking instead of this workaround
         # TODO: Set up CI environment variables or use dependency injection for tests
-        if settings.SUPABASE_URL and settings.SUPABASE_URL != "":
-            self.supabase: Client = create_client(settings.SUPABASE_URL, settings.SUPABASE_KEY)
+        supabase_url = settings.SUPABASE_URL or ""
+        supabase_key = settings.SUPABASE_KEY or ""
+        
+        # Check if we have valid (non-placeholder) Supabase credentials
+        is_placeholder = (
+            not supabase_url or 
+            supabase_url == "" or
+            "your-project" in supabase_url or
+            not supabase_key or
+            supabase_key == "" or
+            "your-supabase" in supabase_key
+        )
+        
+        if not is_placeholder:
+            self.supabase: Client = create_client(supabase_url, supabase_key)
         else:
             # In test/CI environment without proper config, create a placeholder
             self.supabase = None  # type: ignore

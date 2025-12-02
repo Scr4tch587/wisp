@@ -1,5 +1,5 @@
 from pydantic_settings import BaseSettings
-from typing import List
+from typing import List, Dict, Optional
 
 
 class Settings(BaseSettings):
@@ -25,6 +25,11 @@ class Settings(BaseSettings):
     # MCP Configuration
     NOTION_API_KEY: str = ""
     NOTION_DATABASE_ID: str = ""
+    
+    # MCP Server Configuration for Notion
+    MCP_NOTION_COMMAND: str = "npx"
+    MCP_NOTION_ARGS: List[str] = ["-y", "@notionhq/notion-mcp-server"]
+    MCP_NOTION_TOKEN: Optional[str] = None  # Falls back to NOTION_API_KEY if not set
 
     # Audio Processing
     MAX_AUDIO_SIZE_MB: int = 25

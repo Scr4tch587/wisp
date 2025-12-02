@@ -3,7 +3,9 @@ from pydantic import BaseModel, Field
 from app.models.wisp import WispParsedVersionCreate, WispParsedVersionUpdate, Priority
 from agents.realtime import RealtimeAgent
 from agents import function_tool
+from agents.mcp import MCPServerStdio
 from app.services.wisp_service import wisp_service
+from app.core.config import settings
 from datetime import datetime
 from contextvars import ContextVar
 import logging
@@ -112,6 +114,45 @@ class ParsedVersionUpdates(BaseModel):
 # Configure logging
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
+
+
+def create_notion_mcp_server() -> Optional[MCPServerStdio]:
+    """
+    Create an MCP server instance for Notion.
+    
+    Returns:
+        MCPServerStdio instance if configuration is valid, None otherwise.
+    """
+    try:
+        # Get Notion token - prefer MCP_NOTION_TOKEN, fall back to NOTION_API_KEY
+        notion_token = settings.MCP_NOTION_TOKEN or settings.NOTION_API_KEY
+        
+        if not notion_token:
+            logger.warning("No Notion token configured. MCP server will not be created.")
+            return None
+        
+        # Prepare environment variables for the MCP server
+        env = {
+            "NOTION_TOKEN": notion_token
+        }
+        
+        # Create MCP server instance
+        server = MCPServerStdio(
+            name="Notion MCP Server",
+            params={
+                "command": settings.MCP_NOTION_COMMAND,
+                "args": settings.MCP_NOTION_ARGS,
+                "env": env,
+            },
+            cache_tools_list=True,  # Cache tool list to reduce latency
+        )
+        
+        logger.info("Notion MCP server instance created successfully")
+        return server
+        
+    except Exception as e:
+        logger.error(f"Failed to create Notion MCP server: {e}", exc_info=True)
+        return None
 
 
 # Tool definitions using @function_tool decorator
@@ -289,11 +330,46 @@ async def list_recent_wisps(
     return {"wisps": wisps, "count": len(wisps)}
 
 
-# Create the Realtime Agent
-# This agent is imported by voice.py WebSocket endpoint
-# Model and voice settings are configured in voice.py RealtimeRunner
-wisp_agent = RealtimeAgent(
-    name="Wisp",
-    instructions=SYSTEM_PROMPT,
-    tools=[generate_wisp_with_interpretations, edit_parsed_version, select_interpretation, list_recent_wisps],
-)
+def create_wisp_agent(mcp_server: Optional[MCPServerStdio] = None) -> RealtimeAgent:
+    """
+    Create a RealtimeAgent instance with optional MCP server integration.
+    
+    Args:
+        mcp_server: Optional MCP server instance to include. If provided, its tools
+                   will be automatically exposed to the agent.
+    
+    Returns:
+        RealtimeAgent instance configured with wisp tools and optionally MCP tools.
+    """
+    # Base tools for wisp functionality
+    tools = [
+        generate_wisp_with_interpretations,
+        edit_parsed_version,
+        select_interpretation,
+        list_recent_wisps
+    ]
+    
+    # Add MCP server if provided
+    # Build agent kwargs - only include mcp_servers if we have one
+    agent_kwargs = {
+        "name": "Wisp",
+        "instructions": SYSTEM_PROMPT,
+        "tools": tools,
+    }
+    if mcp_server:
+        agent_kwargs["mcp_servers"] = [mcp_server]
+    
+    agent = RealtimeAgent(**agent_kwargs)
+    
+    if mcp_server:
+        logger.info("Created wisp agent with MCP server integration")
+    else:
+        logger.info("Created wisp agent without MCP server")
+    
+    return agent
+
+
+# Create a default agent instance for backward compatibility
+# This is used when the agent is imported without async context
+# In the WebSocket handler, we'll use create_wisp_agent() with MCP server
+wisp_agent = create_wisp_agent()
