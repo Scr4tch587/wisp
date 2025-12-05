@@ -1,10 +1,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-permission android:name="android.permission.INTERNET"/>
+  <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
   <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>
+  <uses-permission android:name="android.permission.RECORD_AUDIO"/>
   <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
   <uses-permission android:name="android.permission.VIBRATE"/>
   <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>
-  <uses-permission android:name="android.permission.RECORD_AUDIO"/>
   <queries>
     <intent>
       <action android:name="android.intent.action.VIEW"/>
@@ -28,23 +29,12 @@
         <data android:scheme="wisp"/>
       </intent-filter>
     </activity>
-    
-    <!-- Recording Activity -->
-    <activity 
-        android:name=".RecordingActivity"
-        android:exported="false"
-        android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-    
-    <!-- Widget Receiver -->
-    <receiver
-        android:name=".WispWidget"
-        android:exported="true">
+    <activity android:name=".RecordingActivity" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
+    <receiver android:name=".WispWidget" android:exported="true">
       <intent-filter>
-        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
       </intent-filter>
-      <meta-data
-          android:name="android.appwidget.provider"
-          android:resource="@xml/wisp_widget_info" />
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/wisp_widget_info"/>
     </receiver>
   </application>
 </manifest>

@@ -36,18 +36,36 @@ export type Wisp = {
 };
 
 export async function fetchWisps(token: string): Promise<Wisp[]> {
-  const response = await fetch(`${API_BASE_URL}/wisps/`, {
-    headers: {
-      'Authorization': `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    },
-  });
+  console.log(`Attempting to fetch wisps from: ${API_BASE_URL}/wisps/`);
+  try {
+    // Test connectivity to external secure site
+    try {
+      const testResp = await fetch('https://www.google.com', { method: 'HEAD' });
+      console.log('Connectivity test (Google):', testResp.status);
+    } catch (e) {
+      console.error('Connectivity test (Google) failed:', e);
+    }
 
-  if (!response.ok) {
-    throw new Error(`Failed to fetch wisps: ${response.status}`);
+    const response = await fetch(`${API_BASE_URL}/wisps/`, {
+      headers: {
+        'Authorization': `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+    });
+
+    console.log('Fetch wisps response status:', response.status);
+
+    if (!response.ok) {
+      const text = await response.text();
+      console.error('Fetch wisps error body:', text);
+      throw new Error(`Failed to fetch wisps: ${response.status}`);
+    }
+
+    return response.json();
+  } catch (error) {
+    console.error('Fetch wisps fetch error:', error);
+    throw error;
   }
-
-  return response.json();
 }
 
 export async function fetchWisp(wispId: string, token: string): Promise<Wisp> {
