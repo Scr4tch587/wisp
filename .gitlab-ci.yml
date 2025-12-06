@@ -7,7 +7,7 @@ stages:
   - deploy
 
 variables:
-  GIT_STRATEGY: none
+  GIT_STRATEGY: fetch
   DOCKER_IMAGE_TAG: $CI_COMMIT_SHORT_SHA
   BACKEND_DIR: Project/src/backend
   TESTS_DIR: Project/tests
@@ -21,24 +21,37 @@ run_tests:
   # This job runs on a shell executor and uses Docker to run tests in a container.
   variables:
     # Tell git to ignore permission errors when cleaning (skip files it can't delete)
-    GIT_CLEAN_FLAGS: -ffdx -e __pycache__ -e .pytest_cache
+    # We use **/ to match these directories recursively so git clean doesn't try to remove them
+    GIT_CLEAN_FLAGS: -ffdx -e **/__pycache__ -e **/.pytest_cache
 
   script:
     - echo "Cleaning up docker system to free space..."
     - docker system prune -af
-    - echo "Running tests inside a python:3.13-slim container..."
+    - echo "Running tests inside a python:3.11-slim container..."
+    - export HOST_UID=$(id -u)
+    - export HOST_GID=$(id -g)
     - |
       docker run --rm \
         -v "$CI_PROJECT_DIR:$CI_PROJECT_DIR" \
         -w "$CI_PROJECT_DIR" \
-        python:3.13-slim \
+        -e HOST_UID=$HOST_UID \
+        -e HOST_GID=$HOST_GID \
+        python:3.11-slim \
         bash -c "
           set -e;
           pip install --upgrade pip;
           pip install pytest;
           cd $BACKEND_DIR && pip install -r requirements.txt;
           cd $CI_PROJECT_DIR/$TESTS_DIR;
-          pytest -v;
+          # Run tests and capture exit code, then fix permissions regardless of success/failure
+          if pytest -v; then
+            STATUS=0
+          else
+            STATUS=1
+          fi
+          # Fix permissions of all files in the project dir to match the host user
+          chown -R \$HOST_UID:\$HOST_GID $CI_PROJECT_DIR
+          exit \$STATUS
         "
   rules:
     - if: $CI_PIPELINE_SOURCE == "push"
