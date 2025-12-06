@@ -101,7 +101,7 @@ export function useVoiceCapture(options: UseVoiceCaptureOptions = {}): UseVoiceC
 
   // Refs
   const recordingRef = useRef<Audio.Recording | null>(null);
-  const chunkIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const chunkIntervalRef = useRef<number | null>(null);
   const lastReadPositionRef = useRef(0);
   const sequenceNumberRef = useRef(0);
   const recordingStartTimeRef = useRef(0);
@@ -360,8 +360,10 @@ export function useVoiceCapture(options: UseVoiceCaptureOptions = {}): UseVoiceC
         await processAudioChunks(true);
         
         recordingRef.current = null; // Clear ref
+        
+        const finalDuration = Date.now() - recordingStartTimeRef.current;
         log('✓ Recording stopped');
-        log(`Total chunks: ${chunkCount}, Duration: ${duration}ms`);
+        log(`Total chunks: ${sequenceNumberRef.current}, Duration: ${finalDuration}ms`);
       } else {
         log('No active recording to stop');
       }
@@ -373,7 +375,7 @@ export function useVoiceCapture(options: UseVoiceCaptureOptions = {}): UseVoiceC
       log('Error stopping recording:', err);
       handleError(err as Error);
     }
-  }, [chunkCount, duration, processAudioChunks, log, handleError]);
+  }, [processAudioChunks, log, handleError]);
 
   /**
    * Pause recording (stops sending chunks but keeps recording)
