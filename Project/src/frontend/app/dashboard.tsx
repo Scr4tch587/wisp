@@ -14,7 +14,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Stack, useRouter } from 'expo-router';
+import { Stack, useRouter, useLocalSearchParams } from 'expo-router';
 import { useAuth } from '@/lib/auth-context';
 import { fetchWisps, updateWisp, updateParsedVersion, deleteWisp, formatRelativeTime, type Wisp } from '@/lib/api';
 import { Animated, Pressable, View, Modal, ScrollView, Dimensions, Platform, Keyboard, KeyboardEvent, TouchableWithoutFeedback, Easing, TextInput, KeyboardAvoidingView, StyleSheet } from 'react-native';
@@ -205,6 +205,7 @@ type DisplayWisp = {
 
 export default function DashboardScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams();
   const { session } = useAuth();
   
   const {
@@ -214,6 +215,15 @@ export default function DashboardScreen() {
     stopSession,
     latestWisp
   } = useVoiceAgent();
+
+  // Handle deep link action for recording
+  React.useEffect(() => {
+    if (params.action === 'record' && !isRecording) {
+      // Clear param to prevent loop (although router.push handles history)
+      router.setParams({ action: '' });
+      startSession();
+    }
+  }, [params.action]);
 
   // Effect to handle new wisps from voice agent
   React.useEffect(() => {

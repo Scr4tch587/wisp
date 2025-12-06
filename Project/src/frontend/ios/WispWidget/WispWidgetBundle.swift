@@ -12,7 +12,5 @@ import SwiftUI
 struct WispWidgetBundle: WidgetBundle {
     var body: some Widget {
         WispWidget()
-        WispWidgetControl()
-        WispWidgetLiveActivity()
     }
 }
