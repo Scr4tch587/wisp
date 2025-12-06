@@ -16,7 +16,7 @@ import {
 import { Icon } from '@/components/ui/icon';
 
 type SettingItem = {
-  id: string;
+  id: 'notifications' | 'language' | 'integrations' | 'voice' | 'privacy' | 'about';
   icon: any;
   label: string;
   description: string;

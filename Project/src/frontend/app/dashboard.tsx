@@ -16,7 +16,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Stack, useRouter, useLocalSearchParams } from 'expo-router';
 import { useAuth } from '@/lib/auth-context';
-import { fetchWisps, updateWisp, updateParsedVersion, deleteWisp, formatRelativeTime, type Wisp } from '@/lib/api';
+import { fetchWisps, updateWisp, updateParsedVersion, deleteWisp, formatRelativeTime, formatExactDate, type Wisp } from '@/lib/api';
 import { Animated, Pressable, View, Modal, ScrollView, Dimensions, Platform, Keyboard, KeyboardEvent, TouchableWithoutFeedback, Easing, TextInput, KeyboardAvoidingView, StyleSheet } from 'react-native';
 import Markdown from 'react-native-markdown-display';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -32,6 +32,10 @@ import {
   MoreVerticalIcon,
   ChevronDownIcon,
   ChevronUpIcon,
+  Trash,
+  FileText,
+  Eye,
+  MessageSquareText,
 } from 'lucide-react-native';
 import { useVoiceAgent } from '@/hooks/useVoiceAgent';
 
@@ -54,6 +58,7 @@ const RECENT_WISPS = [
     description: 'Need to compile all the Q4 metrics including revenue growth, user acquisition, and product launches. Create a comprehensive deck for the board meeting next week. Include competitor analysis and market trends.\n\nKey sections:\n- Executive summary\n- Financial performance\n- Product roadmap\n- Team updates',
     transcript: 'You: Can you help me prepare the Q4 planning deck?\n\nWisp: Of course! I can help you gather the key metrics and structure your presentation. Let me start by pulling together your Q4 data...',
     timestamp: '2m ago',
+    exactTimestamp: '2025-12-05', // Placeholder
     priority: 'high',
     status: 'in-progress',
   },
@@ -64,6 +69,7 @@ const RECENT_WISPS = [
     description: 'Schedule a follow-up meeting with Jay to discuss the MCP rollout timeline and address any blockers.',
     transcript: 'You: Remind me to follow up with Jay about MCP.\n\nWisp: Got it! I\'ll help you track this follow-up...',
     timestamp: '25m ago',
+    exactTimestamp: '2025-12-05', // Placeholder
     priority: 'medium',
     status: 'pending',
   },
@@ -74,6 +80,7 @@ const RECENT_WISPS = [
     description: 'Summarize all customer feedback from the past month, including support tickets and user interview notes.',
     transcript: 'You: I need to compile customer feedback.\n\nWisp: I can help organize that for you...',
     timestamp: '1h ago',
+    exactTimestamp: '2025-12-05', // Placeholder
     priority: 'high',
     status: 'done',
   },
@@ -84,6 +91,7 @@ const RECENT_WISPS = [
     description: 'Review current candidates in the hiring pipeline for senior engineering positions.',
     transcript: 'You: What\'s the status of our engineering hires?\n\nWisp: Let me pull up the hiring pipeline...',
     timestamp: '3h ago',
+    exactTimestamp: '2025-12-05', // Placeholder
     priority: 'low',
     status: 'pending',
   },
@@ -94,6 +102,7 @@ const RECENT_WISPS = [
     description: 'Research and book venue for Q1 2024 team offsite. Consider locations within 2 hours of SF.',
     transcript: 'You: Help me plan the team offsite.\n\nWisp: I\'d be happy to help with that...',
     timestamp: '5h ago',
+    exactTimestamp: '2025-12-05', // Placeholder
     priority: 'medium',
     status: 'in-progress',
   },
@@ -199,6 +208,7 @@ type DisplayWisp = {
   description: string;
   transcript: string;
   timestamp: string; // Formatted relative time (e.g., "2m ago", "1h ago")
+  exactTimestamp: string; // Formatted exact date (e.g., "YYYY-MM-DD")
   priority: 'low' | 'medium' | 'high';
   status: string;
 };
@@ -211,9 +221,11 @@ export default function DashboardScreen() {
   const {
     isListening: isRecording,
     isAgentSpeaking,
+    isConnected,
     startSession,
     stopSession,
-    latestWisp
+    latestWisp,
+    transcript
   } = useVoiceAgent();
 
   // Handle deep link action for recording
@@ -236,6 +248,7 @@ export default function DashboardScreen() {
         description: pv?.description || '',
         transcript: latestWisp.transcript || '',
         timestamp: 'just now',
+        exactTimestamp: formatExactDate(latestWisp.updated_at), // Assuming updated_at is the relevant date
         priority: (pv?.priority as any) || 'medium',
         status: latestWisp.status,
       };
@@ -258,6 +271,7 @@ export default function DashboardScreen() {
   const [wispTitle, setWispTitle] = React.useState('');
   const [wispDescription, setWispDescription] = React.useState('');
   const [transcriptModalVisible, setTranscriptModalVisible] = React.useState(false);
+  const [wispPreviewVisible, setWispPreviewVisible] = React.useState(false);
   const [detailScrollY, setDetailScrollY] = React.useState(0);
   const [priorityDropdownOpen, setPriorityDropdownOpen] = React.useState(false);
   const [statusDropdownOpen, setStatusDropdownOpen] = React.useState(false);
@@ -275,6 +289,20 @@ export default function DashboardScreen() {
   const insets = useSafeAreaInsets();
   const isIOS = Platform.OS === 'ios';
   const showFloatingChrome = detailScrollY > 12;
+
+  // Delete wisp
+  const handleDeleteWisp = async () => {
+    if (!selectedWisp || !session?.access_token) return;
+
+    try {
+      await deleteWisp(selectedWisp.id, session.access_token);
+      setWisps(prev => prev.filter(w => w.id !== selectedWisp.id));
+      setModalVisible(false);
+      setSelectedWisp(null);
+    } catch (err) {
+      console.error('Failed to delete wisp:', err);
+    }
+  };
 
   // Save current wisp changes to backend
   const saveCurrentWisp = React.useCallback(async () => {
@@ -307,7 +335,8 @@ export default function DashboardScreen() {
         ...selectedWisp,
         title: wispTitle,
         description: wispDescription,
-        timestamp: 'just now'
+        timestamp: 'just now',
+        exactTimestamp: formatExactDate(new Date().toISOString()), // Updated to now
       };
       setSelectedWisp(updatedWisp);
       setWisps(prev => {
@@ -355,6 +384,7 @@ export default function DashboardScreen() {
             description: firstParsed?.description ?? '',
             transcript: wisp.transcript ?? '',
             timestamp: formatRelativeTime(wisp.updated_at),
+            exactTimestamp: formatExactDate(wisp.updated_at), // Add exact timestamp
             priority: firstParsed?.priority ?? 'medium',
             status: wisp.status, // Now directly uses pending, in_progress, done
           };
@@ -539,6 +569,33 @@ export default function DashboardScreen() {
             <>
               {/* Siri Orb - remains centered */}
               <View className="flex-1 items-center justify-center px-4" style={{ paddingTop: 40, paddingBottom: 20 }}>
+                {isConnected && (
+                  <ReanimatedAnimated.View 
+                    entering={FadeIn.duration(500)}
+                    exiting={FadeOut.duration(300)}
+                    className="absolute top-0 left-4 right-4 flex-row justify-between z-10"
+                    style={{ marginTop: 10 }}
+                  >
+                     {/* Preview Button */}
+                     <Button
+                       className="h-12 w-12 rounded-full items-center justify-center"
+                       style={{ backgroundColor: 'rgba(92, 100, 246, 0.15)' }}
+                       onPress={() => setWispPreviewVisible(true)}
+                     >
+                       <Eye size={24} color="#5c64f6" />
+                     </Button>
+
+                     {/* Transcript Button */}
+                     <Button
+                       className="h-12 w-12 rounded-full items-center justify-center"
+                       style={{ backgroundColor: 'rgba(92, 100, 246, 0.15)' }}
+                       onPress={() => setTranscriptModalVisible(true)}
+                     >
+                       <MessageSquareText size={24} color="#5c64f6" />
+                     </Button>
+                  </ReanimatedAnimated.View>
+                )}
+
                 <Pressable
                   accessibilityRole="button"
                   onPress={() => isRecording ? stopSession() : startSession()}
@@ -624,16 +681,11 @@ export default function DashboardScreen() {
                   </ReanimatedAnimated.View>
                 ) : null}
                 <Pressable
-                  onPress={() => isRecording ? stopSession() : startSession()}
-                  onPressIn={() => {
-                    longPressTimer.current = setTimeout(() => {
-                      setTranscriptModalVisible(true);
-                    }, 500);
-                  }}
-                  onPressOut={() => {
-                    if (longPressTimer.current) {
-                      clearTimeout(longPressTimer.current);
-                      longPressTimer.current = null;
+                  onPress={async () => {
+                    await saveCurrentWisp();
+                    setSelectedWisp(null);
+                    if (!isRecording) {
+                      startSession();
                     }
                   }}
                   className="items-center justify-center"
@@ -680,6 +732,15 @@ export default function DashboardScreen() {
                     </Pressable>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent insets={{ top: insets.top, bottom: insets.bottom, left: 4, right: 4 }} className="w-56">
+                    <DropdownMenuItem onPress={handleDeleteWisp}>
+                      <Text style={{ color: '#DC2626' }}>Delete Wisp</Text>
+                      <Trash size={16} color="#DC2626" style={{ marginLeft: 'auto' }} />
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onPress={() => setTranscriptModalVisible(true)}>
+                      <Text>View Transcript</Text>
+                      <FileText size={16} color="#000000" style={{ marginLeft: 'auto' }} />
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
                     <DropdownMenuLabel>
                       <Text>Send to...</Text>
                     </DropdownMenuLabel>
@@ -725,6 +786,12 @@ export default function DashboardScreen() {
                       multiline
                       scrollEnabled={false}
                     />
+
+                    {selectedWisp && (
+                      <Text className="text-sm text-gray-500 mb-4" style={{ fontFamily: 'Manrope_400Regular' }}>
+                        {selectedWisp.timestamp} ({selectedWisp.exactTimestamp})
+                      </Text>
+                    )}
 
                     {/* Priority and Status Dropdowns */}
                     {selectedWisp && (
@@ -1132,6 +1199,121 @@ export default function DashboardScreen() {
         </Modal>
       )}
 
+      {/* Wisp Preview Modal */}
+      {wispPreviewVisible && (
+        <Modal
+          animationType="none"
+          transparent
+          visible={wispPreviewVisible}
+          onRequestClose={() => setWispPreviewVisible(false)}>
+          <View className="flex-1">
+            <ReanimatedAnimated.View
+              entering={FadeIn.duration(200)}
+              exiting={FadeOut.duration(150)}
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: 0,
+                backgroundColor: 'rgba(0, 0, 0, 0.4)',
+              }}>
+              <Pressable
+                style={{ flex: 1 }}
+                onPress={() => setWispPreviewVisible(false)}
+              />
+            </ReanimatedAnimated.View>
+            <ReanimatedAnimated.View
+              entering={SlideInUp.duration(300)}
+              exiting={SlideOutUp.duration(200)}
+              style={{
+                position: 'absolute',
+                left: 16,
+                right: 16,
+                top: insets.top + 70,
+                bottom: insets.bottom + 80,
+              }}
+            >
+              <View className="flex-1 rounded-3xl border border-border shadow-2xl overflow-hidden" style={{ backgroundColor: 'rgba(255, 255, 255, 0.95)' }}>
+                <View className="flex-row items-center justify-between border-b border-border px-6 py-4">
+                  <Text className="text-lg font-semibold" style={{ fontFamily: 'Manrope_600SemiBold' }}>
+                    Wisp Preview
+                  </Text>
+                  <Pressable onPress={() => setWispPreviewVisible(false)} className="rounded-lg p-1.5 active:bg-secondary">
+                    <XIcon size={22} color="#000000" />
+                  </Pressable>
+                </View>
+
+                <ScrollView className="flex-1 px-6 py-4">
+                  {latestWisp ? (
+                    <View>
+                        {(() => {
+                            const pv = latestWisp.parsed_versions?.[0];
+                            const tempDisplayWisp = {
+                                id: latestWisp.id,
+                                parsedVersionId: pv?.id || null,
+                                title: pv?.title || 'Untitled Wisp',
+                                description: pv?.description || '',
+                                transcript: latestWisp.transcript || '',
+                                timestamp: formatRelativeTime(latestWisp.updated_at),
+                                exactTimestamp: formatExactDate(latestWisp.updated_at),
+                                priority: (pv?.priority as any) || 'medium',
+                                status: latestWisp.status,
+                            };
+                            const priorityColor = getPriorityColor(tempDisplayWisp.priority);
+                            const statusColor = getStatusColor(tempDisplayWisp.status);
+
+                            return (
+                                <>
+                                    <Text className="text-xl font-bold mb-2" style={{ fontFamily: 'Manrope_700Bold' }}>
+                                      {tempDisplayWisp.title}
+                                    </Text>
+
+                                    <Text className="text-sm text-gray-500 mb-4" style={{ fontFamily: 'Manrope_400Regular' }}>
+                                        {tempDisplayWisp.timestamp} ({tempDisplayWisp.exactTimestamp})
+                                    </Text>
+
+                                    {/* Priority and Status Pills */}
+                                    <View className="flex-row gap-2 mb-4">
+                                        <View style={{ backgroundColor: priorityColor.bg }} className="rounded-full px-3 py-1">
+                                            <Text className="text-xs font-semibold" style={{ color: priorityColor.text, fontFamily: 'Manrope_600SemiBold' }}>
+                                                Priority: {tempDisplayWisp.priority.charAt(0).toUpperCase() + tempDisplayWisp.priority.slice(1)}
+                                            </Text>
+                                        </View>
+                                        <View style={{ backgroundColor: statusColor.bg }} className="rounded-full px-3 py-1">
+                                            <Text className="text-xs font-semibold" style={{ color: statusColor.text, fontFamily: 'Manrope_600SemiBold' }}>
+                                                Status: {formatStatus(tempDisplayWisp.status)}
+                                            </Text>
+                                        </View>
+                                    </View>
+
+                                    {tempDisplayWisp.description ? (
+                                         <Markdown style={markdownStyles}>
+                                            {tempDisplayWisp.description}
+                                         </Markdown>
+                                    ) : (
+                                        <Text className="text-gray-500 italic" style={{ fontFamily: 'Manrope_400Regular' }}>
+                                            Listening for details...
+                                        </Text>
+                                    )}
+                                </>
+                            );
+                        })()}
+                    </View>
+                  ) : (
+                    <View className="flex-1 items-center justify-center">
+                      <Text className="text-base text-center" style={{ fontFamily: 'Manrope_400Regular', color: '#737373' }}>
+                        Start speaking to create a wisp...
+                      </Text>
+                    </View>
+                  )}
+                </ScrollView>
+              </View>
+            </ReanimatedAnimated.View>
+          </View>
+        </Modal>
+      )}
+
       {/* Transcript Modal */}
       {transcriptModalVisible && (
         <Modal
@@ -1165,11 +1347,11 @@ export default function DashboardScreen() {
                 position: 'absolute',
                 left: 16,
                 right: 16,
-                top: 80,
-                bottom: 80,
+                top: insets.top + 70,
+                bottom: insets.bottom + 80,
               }}
             >
-              <View className="flex-1 bg-card rounded-3xl border border-border shadow-2xl overflow-hidden">
+              <View className="flex-1 rounded-3xl border border-border shadow-2xl overflow-hidden" style={{ backgroundColor: 'rgba(255, 255, 255, 0.95)' }}>
                 {/* Header */}
                 <View className="flex-row items-center justify-between border-b border-border px-6 py-4">
                   <Text className="text-lg font-semibold" style={{ fontFamily: 'Manrope_600SemiBold' }}>
@@ -1186,6 +1368,19 @@ export default function DashboardScreen() {
                     <Text className="text-base leading-relaxed" style={{ fontFamily: 'Manrope_400Regular', color: '#000000' }}>
                       {selectedWisp.transcript}
                     </Text>
+                  ) : transcript && transcript.length > 0 ? (
+                    <View>
+                        {transcript.map((item, index) => (
+                            <View key={index} className="mb-4">
+                                <Text className={`text-xs font-bold mb-1 ${item.role === 'user' ? 'text-blue-600' : 'text-green-600'}`} style={{ fontFamily: 'Manrope_700Bold' }}>
+                                    {item.role === 'user' ? 'You' : 'Wisp'}
+                                </Text>
+                                <Text className="text-base leading-relaxed" style={{ fontFamily: 'Manrope_400Regular', color: '#000000' }}>
+                                    {item.text}
+                                </Text>
+                            </View>
+                        ))}
+                    </View>
                   ) : (
                     <View className="flex-1 items-center justify-center">
                       <Text className="text-base text-center" style={{ fontFamily: 'Manrope_400Regular', color: '#737373' }}>
