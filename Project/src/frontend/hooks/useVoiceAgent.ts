@@ -51,16 +51,65 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
   }
   const wsClient = wsClientRef.current;
 
+  // Memoized callbacks for voice capture
+  const handleOnChunk = useCallback((chunk: any) => {
+    if (wsClientRef.current?.isConnected()) {
+      if (isAgentSpeaking) {
+        // Agent is speaking, ignore user audio to prevent echo
+      } else {
+        wsClientRef.current.sendJSON(chunk);
+      }
+    }
+  }, [isAgentSpeaking]);
+
+  const handleOnError = useCallback((error: Error) => {
+    console.error('Voice capture error:', error);
+  }, []);
+
+  // Voice Capture Hook
+  const voice = useVoiceCapture({
+    sampleRate: 24000,
+    chunkDurationMs: 300,
+    debug: false, // Disable debug logging
+    onChunk: handleOnChunk,
+    onError: handleOnError,
+  });
+
+  // Effect to manage audio mode and recording based on speaking/connection status
+  useEffect(() => {
+    const { isRecording: voiceIsRecording, start: voiceStart, stop: voiceStop } = voice;
+
+    async function updateAudioModeAndRecording() {
+      // If agent is speaking, stop recording and set mode for speaking
+      if (isAgentSpeaking) {
+        if (voiceIsRecording) {
+          await voiceStop();
+        }
+        await setAudioModeForSpeaking();
+      } 
+      // If agent is not speaking, and we are connected, enable recording and set mode for listening
+      else if (isConnected) { // isConnected implies a session is active
+        await setAudioModeForListening();
+        if (!voiceIsRecording) {
+          await voiceStart();
+        }
+      }
+      // If not connected and not speaking, ensure recording is off and mode is listening (or default)
+      else {
+          if (voiceIsRecording) {
+              await voiceStop();
+          }
+          await setAudioModeForListening(); // Default to listening mode when idle/disconnected
+      }
+    }
+    updateAudioModeAndRecording();
+  }, [isAgentSpeaking, isConnected, voice.isRecording, voice.start, voice.stop]);
+
   // Function to play the next item in the queue
   const playNextInQueue = useCallback(async () => {
     if (audioQueueRef.current.length === 0 && !preloadedSoundRef.current) {
       isPlayingRef.current = false;
       setIsAgentSpeaking(false);
-      // Once agent finishes speaking, switch back to listening mode
-      await setAudioModeForListening();
-      if (!voice.isRecording) { // Only start voice capture if it's not already running
-        await voice.start();
-      }
       return;
     }
 
@@ -71,11 +120,9 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
     let fileUri: string | null = null;
 
     try {
-      // Before playing, stop voice capture and switch to speaking audio mode
-      if (voice.isRecording) {
-        await voice.stop();
-      }
-      await setAudioModeForSpeaking();
+      // Audio mode is now handled by useEffect watching isAgentSpeaking
+      // if (voice.isRecording) { await voice.stop(); } // Removed
+      // await setAudioModeForSpeaking(); // Removed
 
       // Use preloaded sound if available
       if (preloadedSoundRef.current) {
@@ -112,7 +159,7 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
       preloadedSoundRef.current = null;
       playNextInQueue(); // Try next one even if this fails
     }
-  }, [playNextInQueue, voice]);
+  }, [voice]);
 
   // Function to process the audio chunk buffer and queue it for playback
   const processAudioBuffer = useCallback(async (force: boolean = false) => {
@@ -186,43 +233,7 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
          }
       }
     }
-  }, [playNextInQueue]);
-
-  // Ensure player is setup (which configures audio mode)
-  useEffect(() => {
-    initializeAudioSession();
-  }, []);
-
-  // Cleanup on unmount
-  useEffect(() => {
-    return () => {
-      if (wsClient.isConnected()) {
-        wsClient.close();
-      }
-      // Clear queue and reset state
-      audioQueueRef.current = [];
-      isPlayingRef.current = false;
-    };
-  }, []);
-
-  // Voice Capture Hook
-  const voice = useVoiceCapture({
-    sampleRate: 24000,
-    chunkDurationMs: 300,
-    debug: false,
-    onChunk: (chunk) => {
-      if (wsClient.isConnected()) {
-        if (isAgentSpeaking) {
-          // Agent is speaking, ignore user audio to prevent echo
-        } else {
-          wsClient.sendJSON(chunk);
-        }
-      }
-    },
-    onError: (error) => {
-      console.error('Voice capture error:', error);
-    },
-  });
+  }, [playNextInQueue]); // playNextInQueue is now defined before this
 
   // Connect WebSocket
   const connectWebSocket = useCallback(async () => {
@@ -327,9 +338,8 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
       audioChunkBufferRef.current = [];
       await connectWebSocket();
     }
-    
-    await voice.start();
-  }, [wsClient, connectWebSocket, voice]);
+    // voice.start() is now managed by the useEffect listening to isAgentSpeaking/isConnected
+  }, [wsClient, connectWebSocket]);
 
   // Stop Session (End Interaction)
   const stopSession = useCallback(async () => {
