@@ -57,11 +57,8 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
       if (isAgentSpeaking) {
         // Agent is speaking, ignore user audio to prevent echo
       } else {
-        console.log('[useVoiceAgent] Sending chunk seq:', chunk.seq, 'size:', chunk.data.length); // Added log
         wsClientRef.current.sendJSON(chunk);
       }
-    } else {
-      console.log('[useVoiceAgent] WebSocket not connected, skipping chunk seq:', chunk.seq); // Added log
     }
   }, [isAgentSpeaking]);
 
@@ -73,7 +70,7 @@ export function useVoiceAgent(): UseVoiceAgentReturn {
   const voice = useVoiceCapture({
     sampleRate: 24000,
     chunkDurationMs: 300,
-    debug: true, // Enable debug logging to trace chunk generation
+    debug: false, // Disable debug logging
     onChunk: handleOnChunk,
     onError: handleOnError,
   });
