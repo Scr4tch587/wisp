@@ -18,65 +18,26 @@ from app.core.config import settings
 
 client = TestClient(app)
 
-
-def create_test_token(
-    user_id: str = "test-user-123",
-    exp_minutes: int = 60,
-    audience: str = "authenticated",
-    issuer: str = None,
-    include_sub: bool = True
-) -> str:
-    """
-    Helper function to create test JWT tokens.
-
-    Args:
-        user_id: User ID to include in sub claim
-        exp_minutes: Minutes until token expires (negative = already expired)
-        audience: Audience claim value
-        issuer: Issuer claim value
-        include_sub: Whether to include sub claim
-
-    Returns:
-        Encoded JWT token string
-    """
-    if issuer is None:
-        issuer = f"{settings.SUPABASE_URL}/auth/v1"
-
-    payload = {
-        "aud": audience,
-        "exp": datetime.utcnow() + timedelta(minutes=exp_minutes),
-        "iat": datetime.utcnow(),
-        "iss": issuer,
-        "role": audience,
-    }
-
-    if include_sub:
-        payload["sub"] = user_id
-
-    # Use settings.SUPABASE_JWT_SECRET for real tokens
-    return jwt.encode(payload, settings.SUPABASE_JWT_SECRET, algorithm="HS256")
-
-
 class TestAuthService:
     """Test the auth service token validation"""
 
-    def test_verify_valid_token(self):
+    def test_verify_valid_token(self, token_factory):
         """Test that a valid token is accepted"""
         from app.services.auth_service import auth_service
 
-        token = create_test_token()
+        token = token_factory()
         payload = auth_service.verify_token(token)
 
         assert payload is not None
         assert payload["sub"] == "test-user-123"
         assert payload["aud"] == "authenticated"
 
-    def test_verify_token_missing_user_id(self):
+    def test_verify_token_missing_user_id(self, token_factory):
         """Test that token without user ID is rejected"""
         from app.services.auth_service import auth_service
         from fastapi import HTTPException
 
-        token = create_test_token(include_sub=False)
+        token = token_factory(include_sub=False)
 
         with pytest.raises(HTTPException) as exc_info:
             auth_service.verify_token(token)
@@ -84,13 +45,13 @@ class TestAuthService:
         assert exc_info.value.status_code == 401
         assert "missing user ID" in str(exc_info.value.detail)
 
-    def test_verify_expired_token(self):
+    def test_verify_expired_token(self, token_factory):
         """Test that expired token is rejected"""
         from app.services.auth_service import auth_service
         from fastapi import HTTPException
 
         # Create token that expired 1 hour ago
-        token = create_test_token(exp_minutes=-60)
+        token = token_factory(exp_minutes=-60)
 
         with pytest.raises(HTTPException) as exc_info:
             auth_service.verify_token(token)
@@ -117,35 +78,35 @@ class TestAuthService:
 
         assert exc_info.value.status_code == 401
 
-    def test_verify_wrong_audience(self):
+    def test_verify_wrong_audience(self, token_factory):
         """Test that token with wrong audience is rejected"""
         from app.services.auth_service import auth_service
         from fastapi import HTTPException
 
-        token = create_test_token(audience="service_role")
+        token = token_factory(audience="service_role")
 
         with pytest.raises(HTTPException) as exc_info:
             auth_service.verify_token(token)
 
         assert exc_info.value.status_code == 401
 
-    def test_verify_wrong_issuer(self):
+    def test_verify_wrong_issuer(self, token_factory):
         """Test that token from wrong issuer is rejected"""
         from app.services.auth_service import auth_service
         from fastapi import HTTPException
 
-        token = create_test_token(issuer="https://evil.com/auth/v1")
+        token = token_factory(issuer="https://evil.com/auth/v1")
 
         with pytest.raises(HTTPException) as exc_info:
             auth_service.verify_token(token)
 
         assert exc_info.value.status_code == 401
 
-    def test_get_user_id_from_token(self):
+    def test_get_user_id_from_token(self, token_factory):
         """Test extracting user ID from valid token"""
         from app.services.auth_service import auth_service
 
-        token = create_test_token(user_id="my-user-uuid-123")
+        token = token_factory(user_id="my-user-uuid-123")
         user_id = auth_service.get_user_id_from_token(token)
 
         assert user_id == "my-user-uuid-123"
@@ -170,10 +131,9 @@ class TestProtectedEndpoints:
 
         assert response.status_code == 401
 
-    @pytest.mark.skip(reason="TODO: Mock Supabase client for tests - currently fails because DB not configured in CI")
-    def test_wisps_endpoint_with_valid_token(self):
+    def test_wisps_endpoint_with_valid_token(self, token_factory, mock_wisp_service):
         """Test that wisps endpoint accepts valid token"""
-        token = create_test_token()
+        token = token_factory()
 
         response = client.get(
             "/api/v1/wisps/",
@@ -183,9 +143,9 @@ class TestProtectedEndpoints:
         # Should return 200 (even if empty list)
         assert response.status_code == 200
 
-    def test_wisps_endpoint_with_expired_token(self):
+    def test_wisps_endpoint_with_expired_token(self, token_factory):
         """Test that wisps endpoint rejects expired token"""
-        token = create_test_token(exp_minutes=-60)
+        token = token_factory(exp_minutes=-60)
 
         response = client.get(
             "/api/v1/wisps/",
@@ -208,7 +168,7 @@ class TestProtectedEndpoints:
 class TestTokenClaims:
     """Test specific JWT claim validation"""
 
-    def test_token_with_different_user_ids(self):
+    def test_token_with_different_user_ids(self, token_factory):
         """Test that different user IDs are properly extracted"""
         from app.services.auth_service import auth_service
 
@@ -219,15 +179,15 @@ class TestTokenClaims:
         ]
 
         for user_id in user_ids:
-            token = create_test_token(user_id=user_id)
+            token = token_factory(user_id=user_id)
             extracted_id = auth_service.get_user_id_from_token(token)
             assert extracted_id == user_id
 
-    def test_authenticated_audience_accepted(self):
+    def test_authenticated_audience_accepted(self, token_factory):
         """Test that 'authenticated' audience is accepted"""
         from app.services.auth_service import auth_service
 
-        token = create_test_token(audience="authenticated")
+        token = token_factory(audience="authenticated")
         payload = auth_service.verify_token(token)
 
         assert payload["aud"] == "authenticated"
@@ -236,11 +196,13 @@ class TestTokenClaims:
 class TestSecurityDependency:
     """Test the FastAPI security dependency"""
 
-    @pytest.mark.skip(reason="TODO: Mock Supabase client for tests - currently fails because DB not configured in CI")
-    def test_get_current_user_with_valid_token(self):
+    def test_get_current_user_with_valid_token(self, token_factory, mock_wisp_service):
         """Test that get_current_user returns user_id for valid token"""
-        token = create_test_token(user_id="test-user-xyz")
+        token = token_factory(user_id="test-user-xyz")
 
+        # We can't easily test the dependency in isolation without a route,
+        # so we hit the endpoint which depends on it.
+        # The mock_wisp_service is needed because the endpoint calls the service.
         response = client.get(
             "/api/v1/wisps/",
             headers={"Authorization": f"Bearer {token}"}
