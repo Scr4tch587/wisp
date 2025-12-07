@@ -10,6 +10,8 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src', 'backend'))
 
 from app.main import app
+from app.models.wisp import WispResponse, WispParsedVersion, Priority, WispStatus, WispParsedVersionCreate
+from datetime import datetime
 
 # Create test client
 client = TestClient(app)
@@ -37,30 +39,79 @@ class TestHealthEndpoints:
 class TestWispsAPI:
     """Test wisps CRUD endpoints"""
 
-    @pytest.mark.skip(reason="TODO: Endpoints now require authentication - update tests to provide JWT token")
-    def test_get_wisps_empty(self):
-        """Test getting wisps when none exist"""
-        response = client.get("/api/v1/wisps")
+    def test_get_wisps_empty(self, auth_headers, mock_wisp_service):
+        """Test getting wisps when none exist (mocked)"""
+        # Configure mock to return empty list
+        mock_wisp_service.list_recent_wisps.return_value = []
+        
+        response = client.get("/api/v1/wisps", headers=auth_headers)
         assert response.status_code == 200
-        # Should return empty list or paginated response
-        assert isinstance(response.json(), (list, dict))
+        data = response.json()
+        assert isinstance(data, list)
+        assert len(data) == 0
 
-    @pytest.mark.skip(reason="TODO: Endpoints now require authentication - update tests to provide JWT token")
-    def test_get_wisp_not_found(self):
-        """Test getting a non-existent wisp returns 404 or 501"""
-        response = client.get("/api/v1/wisps/nonexistent-id")
-        # Accept 501 (Not Implemented) until endpoint is fully built
-        assert response.status_code in [404, 501]
+    def test_get_wisp_not_found(self, auth_headers, mock_wisp_service):
+        """Test getting a non-existent wisp returns 404"""
+        mock_wisp_service.get_wisp_by_id.return_value = None
+        
+        response = client.get("/api/v1/wisps/nonexistent-id", headers=auth_headers)
+        assert response.status_code == 404
 
+    def test_create_wisp(self, auth_headers, mock_wisp_service):
+        """Test creating a wisp"""
+        payload = {
+            "transcript": "Buy milk",
+            "audio_url": "http://example.com/audio.mp3",
+            "parsed_versions": [
+                {
+                    "title": "Mock Title",
+                    "description": "Mock Description",
+                    "category": "task",
+                    "priority": "medium",
+                    "confidence": 1.0
+                }
+            ]
+        }
+        mock_wisp_service.generate_wisp.return_value = WispResponse(
+            id="mock-wisp-id",
+            user_id="test-user-123",
+            transcript="Buy milk",
+            status=WispStatus.PENDING_REVIEW,
+            selected_parsed_version_id=None,
+            audio_url="http://example.com/audio.mp3",
+            notion_page_id=None,
+            parsed_versions=[
+                WispParsedVersion(
+                    id="mock-parsed-version-id",
+                    wisp_id="mock-wisp-id",
+                    idx=0,
+                    title="Mock Title",
+                    description="Mock Description",
+                    priority=Priority.MEDIUM,
+                    deadline=datetime.now(),
+                    category="task",
+                    confidence=1.0,
+                    created_at=datetime.now(),
+                )
+            ],
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
+        )
+        response = client.post("/api/v1/wisps/", json=payload, headers=auth_headers)
+        assert response.status_code == 201
+        data = response.json()
+        assert data["parsed_versions"][0]["title"] == "Mock Title"
+        assert data["id"] == "mock-wisp-id"
 
 class TestNotionAPI:
     """Test Notion integration endpoints"""
 
     def test_sync_endpoint_exists(self):
         """Test that sync endpoint exists (even if not implemented)"""
+        # This endpoint might require auth, but we just check status code
         response = client.post("/api/v1/notion/sync")
-        # Should return 200, 404 (not created yet), 501 (not implemented), or 422 (validation error)
-        assert response.status_code in [200, 404, 422, 501]
+        # Should return 200, 404 (not created yet), 501 (not implemented), or 422 (validation error), or 401
+        assert response.status_code in [200, 401, 404, 422, 501]
 
 
 class TestWebSocketEndpoints:
