@@ -1,196 +1,94 @@
 """
 Unit tests for wisp_service.py
-
-TODO: Uncomment and run these tests once database integration is complete.
-These tests are designed to work with the actual implementation (no mocks).
 """
 
 import pytest
 from datetime import datetime
-# from app.services.wisp_service import wisp_service
+from unittest.mock import MagicMock
+from app.services.wisp_service import wisp_service, WispService
 
+@pytest.mark.asyncio
+async def test_generate_wisp_basic(mock_supabase_client):
+    """Test basic wisp generation."""
+    # Setup mock return for insert calls
+    # Mock for the 'wisps' table insert
+    mock_supabase_client.table("wisps").insert().execute.return_value = MagicMock(
+        data=[{"id": "wisp-id", "user_id": "u1", "status": "pending_review", "created_at": "2023-01-01"}]
+    )
+    # Mock for the 'wisp_parsed_versions' table insert
+    mock_supabase_client.table("wisp_parsed_versions").insert().execute.return_value = MagicMock(
+        data=[{"id": "pv-id", "wisp_id": "wisp-id"}]
+    )
+    
+    from app.models.wisp import WispParsedVersionCreate, Priority
+    
+    result = await wisp_service.generate_wisp(
+        transcript="Test content",
+        user_id="u1",
+        parsed_versions=[
+            WispParsedVersionCreate(title="Test Task", category="task", priority=Priority.MEDIUM)
+        ]
+    )
 
-# @pytest.mark.asyncio
-# async def test_generate_wisp_basic():
-#     """Test basic wisp generation with required fields."""
-#     result = await wisp_service.generate_wisp(
-#         title="Test Task",
-#         category="task",
-#         content="This is test content"
-#     )
-#
-#     assert result["title"] == "Test Task"
-#     assert result["category"] == "task"
-#     assert result["content"] == "This is test content"
-#     assert result["priority"] == "medium"  # default
-#     assert result["status"] == "pending_review"
-#     assert "id" in result
-#     assert "created_at" in result
-#     assert "updated_at" in result
+    assert result["id"] == "wisp-id"
+    assert result["user_id"] == "u1"
+    # Verify calls
+    mock_supabase_client.table("wisps").insert().execute.assert_called_once()
+    mock_supabase_client.table("wisp_parsed_versions").insert().execute.assert_called_once()
 
+@pytest.mark.asyncio
+async def test_update_wisp(mock_supabase_client):
+    """Test editing an existing wisp."""
+    # Setup mock
+    mock_supabase_client.table("wisps").update().eq().execute.return_value = MagicMock(
+        data=[{"id": "wisp-id", "status": "reviewed"}]
+    )
+    
+    result = await wisp_service.update_wisp(
+        wisp_id="wisp-id",
+        updates={"status": "reviewed"}
+    )
+    
+    assert result["id"] == "wisp-id"
+    assert result["status"] == "reviewed"
 
-# @pytest.mark.asyncio
-# async def test_generate_wisp_with_all_fields():
-#     """Test wisp generation with all optional fields."""
-#     result = await wisp_service.generate_wisp(
-#         title="Call Mom About Birthday",
-#         category="reminder",
-#         content="# Call Mom\n\nDiscuss birthday plans for next week.",
-#         details="**Priority:** High\n**Deadline:** Tomorrow 2pm",
-#         priority="high",
-#         deadline="2025-11-07T14:00:00",
-#         transcript="Remind me to call mom tomorrow at 2pm about her birthday",
-#         user_id="test-user-123"
-#     )
-#
-#     assert result["title"] == "Call Mom About Birthday"
-#     assert result["category"] == "reminder"
-#     assert result["priority"] == "high"
-#     assert result["deadline"] == "2025-11-07T14:00:00"
-#     assert result["transcript"] == "Remind me to call mom tomorrow at 2pm about her birthday"
-#     assert result["user_id"] == "test-user-123"
-#     assert "# Call Mom" in result["content"]
-#     assert "**Priority:**" in result["details"]
+@pytest.mark.asyncio
+async def test_list_recent_wisps(mock_supabase_client):
+    """Test listing recent wisps."""
+    # Setup mock to return 2 wisps
+    mock_supabase_client.table("wisps").select().order().limit().execute.return_value = MagicMock(
+        data=[
+            {"id": "w1", "title": "Wisp 1"},
+            {"id": "w2", "title": "Wisp 2"}
+        ]
+    )
+    # Mock parsed versions fetch for each wisp
+    mock_supabase_client.table("wisp_parsed_versions").select().eq().order().execute.return_value = MagicMock(data=[])
 
+    result = await wisp_service.list_recent_wisps(limit=5)
 
-# @pytest.mark.asyncio
-# async def test_edit_wisp():
-#     """Test editing an existing wisp."""
-#     # First create a wisp
-#     created = await wisp_service.generate_wisp(
-#         title="Original Title",
-#         category="task",
-#         content="Original content",
-#         priority="low"
-#     )
-#
-#     wisp_id = created["id"]
-#
-#     # Edit the wisp
-#     result = await wisp_service.edit_wisp(
-#         wisp_id=wisp_id,
-#         updates={
-#             "title": "Updated Title",
-#             "priority": "high"
-#         }
-#     )
-#
-#     assert result["id"] == wisp_id
-#     assert result["title"] == "Updated Title"
-#     assert result["priority"] == "high"
-#     assert "updated_at" in result
+    assert len(result) == 2
+    assert result[0]["id"] == "w1"
+    assert result[1]["id"] == "w2"
 
+@pytest.mark.asyncio
+async def test_get_wisp_by_id(mock_supabase_client):
+    """Test retrieving a specific wisp by ID."""
+    mock_supabase_client.table("wisps").select().eq().execute.return_value = MagicMock(
+        data=[{"id": "wisp-id", "title": "Find Me"}]
+    )
+    
+    result = await wisp_service.get_wisp_by_id("wisp-id")
 
-# @pytest.mark.asyncio
-# async def test_edit_wisp_partial_update():
-#     """Test that editing only updates specified fields."""
-#     created = await wisp_service.generate_wisp(
-#         title="Test",
-#         category="task",
-#         content="Content",
-#         priority="medium"
-#     )
-#
-#     wisp_id = created["id"]
-#
-#     # Only update priority
-#     result = await wisp_service.edit_wisp(
-#         wisp_id=wisp_id,
-#         updates={"priority": "high"}
-#     )
-#
-#     # Verify only priority changed
-#     assert result["priority"] == "high"
-#     # Other fields should remain (test after DB implementation)
+    assert result is not None
+    assert result["id"] == "wisp-id"
+    assert result["title"] == "Find Me"
 
+@pytest.mark.asyncio
+async def test_get_wisp_by_id_not_found(mock_supabase_client):
+    """Test that getting a non-existent wisp returns None."""
+    mock_supabase_client.table("wisps").select().eq().execute.return_value = MagicMock(data=[])
+    
+    result = await wisp_service.get_wisp_by_id("non-existent-id")
 
-# @pytest.mark.asyncio
-# async def test_list_recent_wisps():
-#     """Test listing recent wisps."""
-#     # Create multiple wisps
-#     for i in range(3):
-#         await wisp_service.generate_wisp(
-#             title=f"Test Wisp {i}",
-#             category="task",
-#             content=f"Content {i}"
-#         )
-#
-#     # List wisps
-#     result = await wisp_service.list_recent_wisps(limit=5)
-#
-#     assert isinstance(result, list)
-#     assert len(result) <= 5
-#     # Verify sorted by created_at descending (newest first)
-
-
-# @pytest.mark.asyncio
-# async def test_list_recent_wisps_with_limit():
-#     """Test that limit parameter works correctly."""
-#     # Create 10 wisps
-#     for i in range(10):
-#         await wisp_service.generate_wisp(
-#             title=f"Wisp {i}",
-#             category="task",
-#             content="Content"
-#         )
-#
-#     # Request only 3
-#     result = await wisp_service.list_recent_wisps(limit=3)
-#
-#     assert len(result) == 3
-
-
-# @pytest.mark.asyncio
-# async def test_get_wisp_by_id():
-#     """Test retrieving a specific wisp by ID."""
-#     created = await wisp_service.generate_wisp(
-#         title="Find Me",
-#         category="task",
-#         content="Test content"
-#     )
-#
-#     wisp_id = created["id"]
-#
-#     # Retrieve the wisp
-#     result = await wisp_service.get_wisp_by_id(wisp_id)
-#
-#     assert result is not None
-#     assert result["id"] == wisp_id
-#     assert result["title"] == "Find Me"
-#     assert result["content"] == "Test content"
-
-
-# @pytest.mark.asyncio
-# async def test_get_wisp_by_id_not_found():
-#     """Test that getting a non-existent wisp returns None."""
-#     result = await wisp_service.get_wisp_by_id("non-existent-id")
-#
-#     assert result is None
-
-
-# @pytest.mark.asyncio
-# async def test_wisp_timestamps():
-#     """Test that created_at and updated_at timestamps work correctly."""
-#     created = await wisp_service.generate_wisp(
-#         title="Timestamp Test",
-#         category="task",
-#         content="Content"
-#     )
-#
-#     created_at = created["created_at"]
-#     updated_at = created["updated_at"]
-#
-#     # Initially, created_at and updated_at should be the same
-#     assert created_at == updated_at
-#
-#     # Wait a moment and edit
-#     import asyncio
-#     await asyncio.sleep(0.1)
-#
-#     edited = await wisp_service.edit_wisp(
-#         wisp_id=created["id"],
-#         updates={"priority": "high"}
-#     )
-#
-#     # updated_at should be different now
-#     assert edited["updated_at"] != created_at
+    assert result is None
