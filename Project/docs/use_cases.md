@@ -12,28 +12,35 @@ This document details the primary use cases for the Wisp system, derived from th
 ## Use Case Diagram
 
 ```mermaid
-usecaseDiagram
-    actor U as "User"
-    actor AI as "AI Service"
-    actor PP as "Productivity Platform"
+graph LR
+    User((User))
+    AI[/"AI Service"\]
+    PP[/"Productivity Platform"\]
 
-    rectangle "Wisp System" {
-        usecase UC1 as "Capture Voice Note"
-        usecase UC2 as "Parse & Interpret"
-        usecase UC3 as "Review & Refine"
-        usecase UC4 as "Export to Platform"
-        usecase UC5 as "Configure Integrations"
-        usecase UC6 as "View History"
-    }
+    subgraph System ["Wisp System"]
+        direction TB
+        UC1("Capture Voice Note")
+        UC2("Parse & Interpret")
+        UC3("Review & Refine")
+        UC4("Export to Platform")
+        UC5("Configure Integrations")
+        UC6("View History")
+    end
 
-    U --> UC1
-    UC1 ..> UC2 : include
-    UC2 --> AI : requests analysis
-    U --> UC3
-    UC3 ..> UC4 : triggers
-    UC4 --> PP : sends data
-    U --> UC5
-    U --> UC6
+    User --> UC1
+    UC1 -.->|include| UC2
+    UC2 -->|requests analysis| AI
+    User --> UC3
+    UC3 -.->|triggers| UC4
+    UC4 -->|sends data| PP
+    User --> UC5
+    User --> UC6
+
+    %% Styling
+    classDef actor fill:#f9f,stroke:#333,stroke-width:2px;
+    class User,AI,PP actor;
+    classDef usecase fill:#fff,stroke:#333,stroke-width:2px,rx:10,ry:10;
+    class UC1,UC2,UC3,UC4,UC5,UC6 usecase;
 ```
 
 ## Detailed Use Cases
