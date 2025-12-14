@@ -16,6 +16,7 @@ const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 type SiriOrbProps = {
   size?: number;
   isRecording?: boolean;
+  isSpeaking?: boolean;
   colors?: {
     primary: string;
     secondary: string;
@@ -26,6 +27,7 @@ type SiriOrbProps = {
 export function SiriOrb({
   size = 160,
   isRecording = false,
+  isSpeaking = false,
   colors = {
     primary: '#5c64f6',   // Purple
     secondary: '#726ef4', // Light Purple
@@ -82,9 +84,20 @@ export function SiriOrb({
     );
   }, []);
 
-  // Handle container scale and pulsate based on recording state
+  // Handle container scale and pulsate based on recording/speaking state
   React.useEffect(() => {
-    if (isRecording) {
+    if (isSpeaking) {
+      // When speaking: more active expansion and faster pulsate
+      containerScale.value = withTiming(1.1, { duration: 300, easing: Easing.out(Easing.cubic) });
+      pulsate.value = withRepeat(
+        withSequence(
+          withTiming(1.12, { duration: 800, easing: Easing.inOut(Easing.ease) }),
+          withTiming(1, { duration: 800, easing: Easing.inOut(Easing.ease) })
+        ),
+        -1,
+        true
+      );
+    } else if (isRecording) {
       // When listening: subtle expansion with smooth pulsate
       containerScale.value = withTiming(1.05, { duration: 250, easing: Easing.out(Easing.cubic) });
       pulsate.value = withRepeat(
@@ -100,7 +113,7 @@ export function SiriOrb({
       containerScale.value = withTiming(1, { duration: 300, easing: Easing.inOut(Easing.ease) });
       pulsate.value = withTiming(1, { duration: 300 });
     }
-  }, [isRecording]);
+  }, [isRecording, isSpeaking]);
 
   // Animated props for rotating blobs
   const blob1AnimatedProps = useAnimatedProps(() => {

@@ -615,13 +615,14 @@ export default function DashboardScreen() {
                   <SiriOrb
                     size={180}
                     isRecording={isRecording}
+                    isSpeaking={isAgentSpeaking}
                   />
                 </Pressable>
 
                 <Text
                   className="text-sm"
                   style={{ fontFamily: 'Manrope_500Medium', color: '#737373' }}>
-                  {isRecording ? 'Listening...' : 'Tap to capture a wisp'}
+                  {isAgentSpeaking ? 'Speaking...' : isRecording ? 'Listening...' : 'Tap to capture a wisp'}
                 </Text>
               </View>
 
@@ -693,6 +694,7 @@ export default function DashboardScreen() {
                   <SiriOrb
                     size={50}
                     isRecording={isRecording}
+                    isSpeaking={isAgentSpeaking}
                   />
                 </Pressable>
               </View>
