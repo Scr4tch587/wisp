@@ -13,17 +13,17 @@ This document details the primary use cases for the Wisp system, derived from th
 
 ```mermaid
 usecaseDiagram
-    actor "User" as U
-    actor "AI Service" as AI
-    actor "Productivity Platform" as PP
+    actor U as "User"
+    actor AI as "AI Service"
+    actor PP as "Productivity Platform"
 
-    package "Wisp System" {
-        usecase "Capture Voice Note" as UC1
-        usecase "Parse & Interpret" as UC2
-        usecase "Review & Refine" as UC3
-        usecase "Export to Platform" as UC4
-        usecase "Configure Integrations" as UC5
-        usecase "View History" as UC6
+    rectangle "Wisp System" {
+        usecase UC1 as "Capture Voice Note"
+        usecase UC2 as "Parse & Interpret"
+        usecase UC3 as "Review & Refine"
+        usecase UC4 as "Export to Platform"
+        usecase UC5 as "Configure Integrations"
+        usecase UC6 as "View History"
     }
 
     U --> UC1
