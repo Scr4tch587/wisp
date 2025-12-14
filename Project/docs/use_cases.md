@@ -1,0 +1,134 @@
+# Wisp Use Cases
+
+This document details the primary use cases for the Wisp system, derived from the Project Charter and User Stories.
+
+## Actors
+
+- **User**: The person creating and managing ideas.
+- **AI Service**: External service (OpenAI/Gemini) responsible for transcription and natural language parsing.
+- **Productivity Platform**: External system (e.g., Notion) where the final tasks are stored.
+- **System**: The Wisp application (Mobile Client + Backend).
+
+## Use Case Diagram
+
+```mermaid
+usecaseDiagram
+    actor "User" as U
+    actor "AI Service" as AI
+    actor "Productivity Platform" as PP
+
+    package "Wisp System" {
+        usecase "Capture Voice Note" as UC1
+        usecase "Parse & Interpret" as UC2
+        usecase "Review & Refine" as UC3
+        usecase "Export to Platform" as UC4
+        usecase "Configure Integrations" as UC5
+        usecase "View History" as UC6
+    }
+
+    U --> UC1
+    UC1 ..> UC2 : include
+    UC2 --> AI : requests analysis
+    U --> UC3
+    UC3 ..> UC4 : triggers
+    UC4 --> PP : sends data
+    U --> UC5
+    U --> UC6
+```
+
+## Detailed Use Cases
+
+### UC-01: Capture Voice Note
+**Primary Actor**: User  
+**Goal**: Record a spoken idea and have it transcribed in real-time.  
+**Preconditions**: User is logged in (or app is open locally), Microphone permission granted.
+
+**Main Flow**:
+1. User activates "Capture" mode (tap button or widget).
+2. System starts recording audio and streams to **AI Service**.
+3. **AI Service** returns real-time transcription.
+4. System displays transcription text to User as they speak.
+5. User stops recording (manual tap or silence detection).
+6. System saves the raw Wisp (audio + transcript).
+
+**Alternative Flows**:
+- **Offline**: If network is unavailable, System records audio locally and queues transcription for later.
+- **Silence**: If no speech detected for 5 seconds, System auto-stops.
+
+---
+
+### UC-02: Parse & Interpret Idea
+**Primary Actor**: System (triggered by UC-01)  
+**Goal**: Convert raw transcript into structured task data.
+
+**Main Flow**:
+1. System sends transcript to **AI Service** for analysis.
+2. **AI Service** extracts fields: Title, Description, Priority, Deadline, Category.
+3. **AI Service** generates one or more **Interpretations** with confidence scores.
+4. System associates Interpretations with the Wisp.
+5. If confidence is high (>80%), System selects the best interpretation as default.
+
+**Exception Flows**:
+- **Ambiguity**: If multiple interpretations have similar confidence, System flags Wisp for manual review.
+
+---
+
+### UC-03: Review & Refine Idea
+**Primary Actor**: User  
+**Goal**: Verify the AI's interpretation and make adjustments if necessary.  
+**Preconditions**: Wisp has been parsed (UC-02).
+
+**Main Flow**:
+1. User views the "Review" screen for a Wisp.
+2. System displays the selected Interpretation (Title, Deadline, etc.).
+3. User accepts the details.
+4. Use case ends (proceeds to UC-04).
+
+**Alternative Flows (Refinement)**:
+- **Voice Refinement**: User taps "Refine" and says "Make it high priority." System updates the Interpretation via AI.
+- **Manual Edit**: User taps a field and types the correction.
+- **Select Alternative**: User swipes to view and select a different AI-generated Interpretation.
+
+---
+
+### UC-04: Export to Productivity Platform
+**Primary Actor**: System (triggered by UC-03)  
+**Goal**: Send the structured task to the external tool (e.g., Notion).  
+**Preconditions**: Integration is configured (UC-05).
+
+**Main Flow**:
+1. User confirms "Send to Notion" (or auto-send is enabled).
+2. System maps Interpretation fields to **Productivity Platform** API format.
+3. System sends data via MCP (Model Context Protocol).
+4. **Productivity Platform** confirms creation.
+5. System marks Wisp status as `COMPLETED`.
+
+**Exception Flows**:
+- **API Error**: If **Productivity Platform** is unreachable, System marks Wisp as `FAILED` and queues for retry.
+
+---
+
+### UC-05: Configure Integrations
+**Primary Actor**: User  
+**Goal**: Connect Wisp to external tools like Notion.
+
+**Main Flow**:
+1. User navigates to Settings > Integrations.
+2. User selects a provider (e.g., Notion).
+3. System initiates OAuth flow or requests API Key.
+4. User authorizes access.
+5. System fetches available workspaces/databases.
+6. User selects a default database for tasks.
+7. System saves **IntegrationConfig**.
+
+---
+
+### UC-06: View History
+**Primary Actor**: User  
+**Goal**: Access previously captured ideas.
+
+**Main Flow**:
+1. User navigates to the "History" or "Dashboard" view.
+2. System displays list of Wisps sorted by date.
+3. User can filter by status (Pending, Completed).
+4. User can tap a Wisp to view details or retry a failed export.
