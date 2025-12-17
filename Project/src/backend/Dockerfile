@@ -11,16 +11,32 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     gnupg \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Node.js (via NodeSource setup script) and ffmpeg
+# Install Node.js (via NodeSource setup script)
 RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
     && apt-get install -y --no-install-recommends \
     nodejs \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install ffmpeg separately to save temporary space
+RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
-# Verify Node.js installation
-RUN node --version && npm --version && npx --version
+# Verify Node.js installation and setup symlinks if needed
+RUN echo "Verifying Node.js installation..." \
+    && node --version \
+    && npm --version \
+    && npx --version \
+    && echo "Locating npx..." \
+    && which npx || echo "npx not found in PATH" \
+    # Create symlinks to /usr/local/bin just in case
+    && ln -sf $(which node) /usr/local/bin/node \
+    && ln -sf $(which npm) /usr/local/bin/npm \
+    && ln -sf $(which npx) /usr/local/bin/npx \
+    && echo "Symlinks created in /usr/local/bin" \
+    && ls -l /usr/local/bin/npx
 
 # Copy requirements file
 COPY requirements.txt .

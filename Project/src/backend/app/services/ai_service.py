@@ -137,9 +137,35 @@ def create_notion_mcp_server() -> Optional[MCPServerStdio]:
         # DEBUG: Diagnostic logging for npx and PATH
         import shutil
         import os
+        import subprocess
+        
         npx_path = shutil.which(settings.MCP_NOTION_COMMAND)
-        logger.info(f"Diagnostic: '{settings.MCP_NOTION_COMMAND}' path found: {npx_path}")
+        logger.info(f"Diagnostic: '{settings.MCP_NOTION_COMMAND}' path via which: {npx_path}")
         logger.info(f"Diagnostic: PATH env var: {os.environ.get('PATH')}")
+        
+        # Explicit check for common paths
+        common_paths = ["/usr/bin/npx", "/usr/local/bin/npx", "/bin/npx"]
+        final_command = settings.MCP_NOTION_COMMAND
+        
+        for path in common_paths:
+            if os.path.exists(path):
+                logger.info(f"Diagnostic: Found npx at {path}")
+                if not npx_path:
+                    logger.info(f"Diagnostic: Using explicit path {path} as fallback")
+                    final_command = path
+                    npx_path = path # Mark as found
+                break
+        else:
+             logger.info("Diagnostic: npx not found in common paths")
+
+        if not npx_path:
+             # Try running it blindly to see if it works and capture error
+             try:
+                 subprocess.run([settings.MCP_NOTION_COMMAND, "--version"], capture_output=True, check=True)
+                 logger.info("Diagnostic: npx --version execution succeeded despite not being found by which")
+             except Exception as e:
+                 logger.error(f"Diagnostic: npx --version execution failed: {e}")
+
         
         if not notion_token:
             logger.warning("No Notion token configured. MCP server will not be created.")
@@ -147,14 +173,15 @@ def create_notion_mcp_server() -> Optional[MCPServerStdio]:
         
         # Prepare environment variables for the MCP server
         env = {
-            "NOTION_TOKEN": notion_token
+            "NOTION_TOKEN": notion_token,
+            "PATH": os.environ.get("PATH", "") # Ensure PATH is passed explicitly
         }
         
         # Create MCP server instance
         server = MCPServerStdio(
             name="Notion MCP Server",
             params={
-                "command": settings.MCP_NOTION_COMMAND,
+                "command": final_command,
                 "args": settings.MCP_NOTION_ARGS,
                 "env": env,
             },
