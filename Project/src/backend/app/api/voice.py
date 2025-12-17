@@ -100,6 +100,16 @@ async def websocket_voice(websocket: WebSocket, token: str = Query(...)):
         await websocket.close(code=status.WS_1011_INTERNAL_ERROR)
         return
 
+    # Send connected message immediately to prevent frontend timeout
+    # The initialization (especially MCP via npx) can take a few seconds
+    session_id = str(uuid.uuid4())
+    await websocket.send_json({
+        "type": "connected",
+        "session_id": session_id,
+        "message": "Voice session initializing..."
+    })
+    logger.info(f"Sent initial connected message with session_id: {session_id}")
+
     session: RealtimeSession | None = None
 
     try:
@@ -170,14 +180,7 @@ async def websocket_voice(websocket: WebSocket, token: str = Query(...)):
                 
                 # Start the Realtime session
                 async with await runner.run(model_config=model_config) as session:
-                    # Send success message to mobile
-                    session_id = str(uuid.uuid4())
-                    await websocket.send_json({
-                        "type": "connected",
-                        "session_id": session_id,
-                        "message": "Voice session ready"
-                    })
-                    logger.info(f"Sent connected message with session_id: {session_id}")
+                    logger.info("Voice session ready")
 
                     # Create two concurrent tasks:
                     # 1. Relay audio from mobile to session
@@ -281,14 +284,7 @@ async def websocket_voice(websocket: WebSocket, token: str = Query(...)):
             
             # Start the Realtime session
             async with await runner.run(model_config=model_config) as session:
-                # Send success message to mobile
-                session_id = str(uuid.uuid4())
-                await websocket.send_json({
-                    "type": "connected",
-                    "session_id": session_id,
-                    "message": "Voice session ready"
-                })
-                logger.info(f"Sent connected message with session_id: {session_id}")
+                logger.info("Voice session ready (no MCP)")
 
                 # Create two concurrent tasks:
                 # 1. Relay audio from mobile to session
