@@ -27,8 +27,10 @@ class Settings(BaseSettings):
     NOTION_DATABASE_ID: str = ""
     
     # MCP Server Configuration for Notion
-    MCP_NOTION_COMMAND: str = "npx"
-    MCP_NOTION_ARGS: List[str] = ["-y", "@notionhq/notion-mcp-server"]
+    # Use the fast wrapper script we created in Dockerfile
+    # This avoids npx lookup/install time and fixes the 5s timeout
+    MCP_NOTION_COMMAND: str = "start-notion-mcp"
+    MCP_NOTION_ARGS: List[str] = []
     MCP_NOTION_TOKEN: Optional[str] = None  # Falls back to NOTION_API_KEY if not set
 
     # Audio Processing

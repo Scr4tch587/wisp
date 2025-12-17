@@ -24,6 +24,30 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
+# Pre-install Notion MCP server and create a fast startup wrapper
+RUN npm install -g @notionhq/notion-mcp-server \
+    && echo "Finding Notion MCP server script..." \
+    && MCP_SCRIPT=$(find $(npm root -g) -name "index.js" | grep "@notionhq/notion-mcp-server" | head -n 1) \
+    && echo "Found script at: $MCP_SCRIPT" \
+    && echo "#!/bin/bash" > /usr/local/bin/start-notion-mcp \
+    && echo "node $MCP_SCRIPT \"\$@\"" >> /usr/local/bin/start-notion-mcp \
+    && chmod +x /usr/local/bin/start-notion-mcp \
+    && echo "Wrapper created at /usr/local/bin/start-notion-mcp"
+
+# Verify Node.js installation and setup symlinks if needed
+RUN echo "Verifying Node.js installation..." \
+    && node --version \
+    && npm --version \
+    && npx --version \
+    && echo "Locating npx..." \
+    && which npx || echo "npx not found in PATH" \
+    # Create symlinks to /usr/local/bin just in case
+    && ln -sf $(which node) /usr/local/bin/node \
+    && ln -sf $(which npm) /usr/local/bin/npm \
+    && ln -sf $(which npx) /usr/local/bin/npx \
+    && echo "Symlinks created in /usr/local/bin" \
+    && ls -l /usr/local/bin/npx
+
 # Verify Node.js installation and setup symlinks if needed
 RUN echo "Verifying Node.js installation..." \
     && node --version \
