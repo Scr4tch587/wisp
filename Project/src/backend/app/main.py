@@ -2,9 +2,38 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
 import os
+import logging
+
+# Configure logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
 # Load environment variables from .env file
 load_dotenv()
+
+# Initialize OpenTelemetry Tracing
+# This is required by the openai-agents library to avoid "No active trace" errors
+try:
+    from opentelemetry import trace
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import BatchSpanProcessor, ConsoleSpanExporter
+    
+    # Set up the tracer provider
+    provider = TracerProvider()
+    
+    # We use a ConsoleSpanExporter for now to see traces in logs. 
+    # In production, this would likely go to OTLP/Jaeger.
+    # Note: We can mute this by removing the processor if logs get too noisy.
+    processor = BatchSpanProcessor(ConsoleSpanExporter())
+    provider.add_span_processor(processor)
+    
+    # Sets the global default tracer provider
+    trace.set_tracer_provider(provider)
+    logger.info("OpenTelemetry tracing initialized")
+except ImportError as e:
+    logger.warning(f"Failed to initialize OpenTelemetry tracing: {e}")
+except Exception as e:
+    logger.warning(f"Error configuring OpenTelemetry: {e}")
 
 from app.api import voice, wisps, notion
 from app.core.config import settings
