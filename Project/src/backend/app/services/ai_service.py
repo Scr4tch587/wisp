@@ -134,6 +134,13 @@ def create_notion_mcp_server() -> Optional[MCPServerStdio]:
         # Get Notion token - prefer MCP_NOTION_TOKEN, fall back to NOTION_API_KEY
         notion_token = settings.MCP_NOTION_TOKEN or settings.NOTION_API_KEY
         
+        # DEBUG: Diagnostic logging for npx and PATH
+        import shutil
+        import os
+        npx_path = shutil.which(settings.MCP_NOTION_COMMAND)
+        logger.info(f"Diagnostic: '{settings.MCP_NOTION_COMMAND}' path found: {npx_path}")
+        logger.info(f"Diagnostic: PATH env var: {os.environ.get('PATH')}")
+        
         if not notion_token:
             logger.warning("No Notion token configured. MCP server will not be created.")
             return None
