@@ -27,8 +27,9 @@ class Settings(BaseSettings):
     NOTION_DATABASE_ID: str = ""
     
     # MCP Server Configuration for Notion
-    MCP_NOTION_COMMAND: str = "npx"
-    MCP_NOTION_ARGS: List[str] = ["-y", "@notionhq/notion-mcp-server"]
+    # Changed from "npx" to direct binary to reduce startup latency and prevent timeouts
+    MCP_NOTION_COMMAND: str = "notion-mcp-server"
+    MCP_NOTION_ARGS: List[str] = []
     MCP_NOTION_TOKEN: Optional[str] = None  # Falls back to NOTION_API_KEY if not set
 
     # Audio Processing

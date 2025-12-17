@@ -21,9 +21,11 @@ import logging
 import asyncio
 import base64
 import uuid
+from opentelemetry import trace
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
+tracer = trace.get_tracer(__name__)
 
 # Context variables to store current transcript and user ID for tool access
 # This allows tools to access the transcript and user_id even though they execute automatically
@@ -178,9 +180,115 @@ async def websocket_voice(websocket: WebSocket, token: str = Query(...)):
                 runner = RealtimeRunner(agent)
                 logger.info("RealtimeRunner created with MCP server")
                 
-                # Start the Realtime session
+                # Start the Realtime session within a trace span
+                with tracer.start_as_current_span("voice_session"):
+                    async with await runner.run(model_config=model_config) as session:
+                        logger.info("Voice session ready")
+
+                        # Create two concurrent tasks:
+                        # 1. Relay audio from mobile to session
+                        # 2. Relay events from session to mobile
+
+                        async def relay_mobile_to_session():
+                            """Forward audio from mobile to OpenAI session."""
+                            try:
+                                logger.info("🎯 relay_mobile_to_session task started, waiting for messages...")
+                                while True:
+                                    data = await websocket.receive_json()
+
+                                    if data["type"] == "audio":
+                                        # Decode base64 audio and send to session
+                                        audio_bytes = base64.b64decode(data["data"])
+                                        logger.info(f"Sending {len(audio_bytes)} bytes of audio to OpenAI")
+                                        await session.send_audio(audio_bytes)
+
+                                    elif data["type"] == "commit":
+                                        logger.info("Mobile requested commit (PTT release)")
+                                        if hasattr(session, 'model') and hasattr(session.model, '_send_raw_message'):
+                                            try:
+                                                await session.model._send_raw_message({"type": "input_audio_buffer.commit"})
+                                                await session.model._send_raw_message({"type": "response.create"})
+                                            except Exception as e:
+                                                if "input_audio_buffer_commit_empty" not in str(e):
+                                                    logger.error(f"Error sending commit: {e}")
+                                        else:
+                                            logger.error("Could not find underlying model to send commit/create")
+
+                                    elif data["type"] == "interrupt":
+                                        logger.info("Mobile requested interrupt (cancel response)")
+                                        if hasattr(session, 'model') and hasattr(session.model, '_send_raw_message'):
+                                            await session.model._send_raw_message({"type": "response.cancel"})
+
+                                    elif data["type"] == "reset":
+                                        logger.info("Mobile requested reset")
+                                        await websocket.send_json({"type": "reset_complete"})
+
+                                    elif data["type"] == "stop":
+                                        logger.info("Mobile requested stop")
+
+                            except WebSocketDisconnect:
+                                logger.info("Mobile disconnected")
+                            except Exception as e:
+                                logger.error(f"Error relaying mobile audio: {e}", exc_info=True)
+
+                        async def relay_session_to_mobile():
+                            """Forward events from OpenAI session to mobile."""
+                            try:
+                                print("🔵 relay_session_to_mobile task started, listening for OpenAI events...")
+                                event_count = 0
+                                async for event in session:
+                                    event_count += 1
+                                    # Only log important events, not every raw model event
+                                    event_name = type(event).__name__
+                                    event_type = getattr(event, 'type', 'N/A')
+                                    
+                                    # Skip logging frequent audio events
+                                    if event_name != "RealtimeRawModelEvent" and event_type != "audio":
+                                        # print(f"📥 Event: {event_name} (type: {event_type})")
+                                        pass
+                                    
+                                    await handle_session_event(event, websocket)
+                                print(f"⚠️ OpenAI session event stream ended (processed {event_count} events)")
+
+                            except Exception as e:
+                                logger.error(f"Error relaying session events: {e}")
+
+                        # Run both tasks concurrently
+                        logger.info("Starting concurrent relay tasks...")
+                        try:
+                            await asyncio.gather(
+                                relay_mobile_to_session(),
+                                relay_session_to_mobile(),
+                                return_exceptions=True
+                            )
+                        except Exception as e:
+                            logger.error(f"Error in concurrent tasks: {e}", exc_info=True)
+        else:
+            # No MCP server - create agent without MCP tools
+            if create_wisp_agent:
+                agent = create_wisp_agent()
+                logger.info("Created agent without MCP server")
+            else:
+                agent = wisp_agent
+                logger.info("Using default agent (no MCP support)")
+            
+            if not agent:
+                logger.error("No agent available!")
+                await websocket.send_json({
+                    "type": "error",
+                    "message": "Server configuration error: Agent initialization failed."
+                })
+                await websocket.close(code=status.WS_1011_INTERNAL_ERROR)
+                return
+            
+            # Create RealtimeRunner with agent
+            runner = RealtimeRunner(agent)
+            logger.info("RealtimeRunner created without MCP server")
+            
+            # Start the Realtime session within a trace span
+            with tracer.start_as_current_span("voice_session"):
                 async with await runner.run(model_config=model_config) as session:
-                    logger.info("Voice session ready")
+                    logger.info("Voice session ready (no MCP)")
 
                     # Create two concurrent tasks:
                     # 1. Relay audio from mobile to session
@@ -208,8 +316,8 @@ async def websocket_voice(websocket: WebSocket, token: str = Query(...)):
                                         except Exception as e:
                                             if "input_audio_buffer_commit_empty" not in str(e):
                                                 logger.error(f"Error sending commit: {e}")
-                                    else:
-                                        logger.error("Could not find underlying model to send commit/create")
+                                else:
+                                    logger.error("Could not find underlying model to send commit/create")
 
                                 elif data["type"] == "interrupt":
                                     logger.info("Mobile requested interrupt (cancel response)")
@@ -228,27 +336,18 @@ async def websocket_voice(websocket: WebSocket, token: str = Query(...)):
                         except Exception as e:
                             logger.error(f"Error relaying mobile audio: {e}", exc_info=True)
 
-            async def relay_session_to_mobile():
-                """Forward events from OpenAI session to mobile."""
-                try:
-                    print("🔵 relay_session_to_mobile task started, listening for OpenAI events...")
-                    event_count = 0
-                    async for event in session:
-                        event_count += 1
-                        # Only log important events, not every raw model event
-                        event_name = type(event).__name__
-                        event_type = getattr(event, 'type', 'N/A')
-                        
-                        # Skip logging frequent audio events
-                        if event_name != "RealtimeRawModelEvent" and event_type != "audio":
-                            # print(f"📥 Event: {event_name} (type: {event_type})")
-                            pass
-                        
-                        await handle_session_event(event, websocket)
-                    print(f"⚠️ OpenAI session event stream ended (processed {event_count} events)")
+                    async def relay_session_to_mobile():
+                        """Forward events from OpenAI session to mobile."""
+                        try:
+                            logger.info("🔵 relay_session_to_mobile task started, listening for OpenAI events...")
+                            event_count = 0
+                            async for event in session:
+                                event_count += 1
+                                await handle_session_event(event, websocket)
+                            logger.info(f"⚠️ OpenAI session event stream ended (processed {event_count} events)")
 
-                except Exception as e:
-                    logger.error(f"Error relaying session events: {e}")
+                        except Exception as e:
+                            logger.error(f"Error relaying session events: {e}")
 
                     # Run both tasks concurrently
                     logger.info("Starting concurrent relay tasks...")
@@ -260,101 +359,6 @@ async def websocket_voice(websocket: WebSocket, token: str = Query(...)):
                         )
                     except Exception as e:
                         logger.error(f"Error in concurrent tasks: {e}", exc_info=True)
-        else:
-            # No MCP server - create agent without MCP tools
-            if create_wisp_agent:
-                agent = create_wisp_agent()
-                logger.info("Created agent without MCP server")
-            else:
-                agent = wisp_agent
-                logger.info("Using default agent (no MCP support)")
-            
-            if not agent:
-                logger.error("No agent available!")
-                await websocket.send_json({
-                    "type": "error",
-                    "message": "Server configuration error: Agent initialization failed."
-                })
-                await websocket.close(code=status.WS_1011_INTERNAL_ERROR)
-                return
-            
-            # Create RealtimeRunner with agent
-            runner = RealtimeRunner(agent)
-            logger.info("RealtimeRunner created without MCP server")
-            
-            # Start the Realtime session
-            async with await runner.run(model_config=model_config) as session:
-                logger.info("Voice session ready (no MCP)")
-
-                # Create two concurrent tasks:
-                # 1. Relay audio from mobile to session
-                # 2. Relay events from session to mobile
-
-                async def relay_mobile_to_session():
-                    """Forward audio from mobile to OpenAI session."""
-                    try:
-                        logger.info("🎯 relay_mobile_to_session task started, waiting for messages...")
-                        while True:
-                            data = await websocket.receive_json()
-
-                            if data["type"] == "audio":
-                                # Decode base64 audio and send to session
-                                audio_bytes = base64.b64decode(data["data"])
-                                logger.info(f"Sending {len(audio_bytes)} bytes of audio to OpenAI")
-                                await session.send_audio(audio_bytes)
-
-                            elif data["type"] == "commit":
-                                logger.info("Mobile requested commit (PTT release)")
-                                if hasattr(session, 'model') and hasattr(session.model, '_send_raw_message'):
-                                    try:
-                                        await session.model._send_raw_message({"type": "input_audio_buffer.commit"})
-                                        await session.model._send_raw_message({"type": "response.create"})
-                                    except Exception as e:
-                                        if "input_audio_buffer_commit_empty" not in str(e):
-                                            logger.error(f"Error sending commit: {e}")
-                                else:
-                                    logger.error("Could not find underlying model to send commit/create")
-
-                            elif data["type"] == "interrupt":
-                                logger.info("Mobile requested interrupt (cancel response)")
-                                if hasattr(session, 'model') and hasattr(session.model, '_send_raw_message'):
-                                    await session.model._send_raw_message({"type": "response.cancel"})
-
-                            elif data["type"] == "reset":
-                                logger.info("Mobile requested reset")
-                                await websocket.send_json({"type": "reset_complete"})
-
-                            elif data["type"] == "stop":
-                                logger.info("Mobile requested stop")
-
-                    except WebSocketDisconnect:
-                        logger.info("Mobile disconnected")
-                    except Exception as e:
-                        logger.error(f"Error relaying mobile audio: {e}", exc_info=True)
-
-                async def relay_session_to_mobile():
-                    """Forward events from OpenAI session to mobile."""
-                    try:
-                        logger.info("🔵 relay_session_to_mobile task started, listening for OpenAI events...")
-                        event_count = 0
-                        async for event in session:
-                            event_count += 1
-                            await handle_session_event(event, websocket)
-                        logger.info(f"⚠️ OpenAI session event stream ended (processed {event_count} events)")
-
-                    except Exception as e:
-                        logger.error(f"Error relaying session events: {e}")
-
-                # Run both tasks concurrently
-                logger.info("Starting concurrent relay tasks...")
-                try:
-                    await asyncio.gather(
-                        relay_mobile_to_session(),
-                        relay_session_to_mobile(),
-                        return_exceptions=True
-                    )
-                except Exception as e:
-                    logger.error(f"Error in concurrent tasks: {e}", exc_info=True)
 
     except WebSocketDisconnect:
         logger.info("Client disconnected")
