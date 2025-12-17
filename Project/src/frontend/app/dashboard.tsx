@@ -211,6 +211,7 @@ type DisplayWisp = {
   exactTimestamp: string; // Formatted exact date (e.g., "YYYY-MM-DD")
   priority: 'low' | 'medium' | 'high';
   status: string;
+  confidence: number | null;
 };
 
 export default function DashboardScreen() {
@@ -251,6 +252,7 @@ export default function DashboardScreen() {
         exactTimestamp: formatExactDate(latestWisp.updated_at), // Assuming updated_at is the relevant date
         priority: (pv?.priority as any) || 'medium',
         status: latestWisp.status,
+        confidence: pv?.confidence ?? null,
       };
 
       setWisps(prev => {
@@ -387,6 +389,7 @@ export default function DashboardScreen() {
             exactTimestamp: formatExactDate(wisp.updated_at), // Add exact timestamp
             priority: firstParsed?.priority ?? 'medium',
             status: wisp.status, // Now directly uses pending, in_progress, done
+            confidence: firstParsed?.confidence ?? null,
           };
         });
 
@@ -1142,8 +1145,8 @@ export default function DashboardScreen() {
                               {wisp.title}
                             </Text>
 
-                            {/* Priority and Status Pills */}
-                            <View className="flex-row gap-2 mt-1.5">
+                            {/* Priority, Status, and Confidence Pills */}
+                            <View className="flex-row gap-2 mt-1.5 flex-wrap">
                               <View style={{ backgroundColor: priorityColor.bg }} className="rounded-full px-2 py-0.5">
                                 <Text className="text-[10px] font-semibold" style={{ color: priorityColor.text }}>
                                   Priority: {wisp.priority.charAt(0).toUpperCase() + wisp.priority.slice(1)}
@@ -1154,6 +1157,13 @@ export default function DashboardScreen() {
                                   Status: {formatStatus(wisp.status)}
                                 </Text>
                               </View>
+                              {wisp.confidence !== null && wisp.confidence !== undefined && (
+                                <View style={{ backgroundColor: '#E0F2FE' }} className="rounded-full px-2 py-0.5">
+                                  <Text className="text-[10px] font-semibold" style={{ color: '#0369A1' }}>
+                                    {Math.round(wisp.confidence * 100)}%
+                                  </Text>
+                                </View>
+                              )}
                             </View>
 
                             {wisp.description && (
@@ -1261,6 +1271,7 @@ export default function DashboardScreen() {
                                 exactTimestamp: formatExactDate(latestWisp.updated_at),
                                 priority: (pv?.priority as any) || 'medium',
                                 status: latestWisp.status,
+                                confidence: pv?.confidence ?? null,
                             };
                             const priorityColor = getPriorityColor(tempDisplayWisp.priority);
                             const statusColor = getStatusColor(tempDisplayWisp.status);
@@ -1275,8 +1286,8 @@ export default function DashboardScreen() {
                                         {tempDisplayWisp.timestamp} ({tempDisplayWisp.exactTimestamp})
                                     </Text>
 
-                                    {/* Priority and Status Pills */}
-                                    <View className="flex-row gap-2 mb-4">
+                                    {/* Priority, Status, and Confidence Pills */}
+                                    <View className="flex-row gap-2 mb-4 flex-wrap">
                                         <View style={{ backgroundColor: priorityColor.bg }} className="rounded-full px-3 py-1">
                                             <Text className="text-xs font-semibold" style={{ color: priorityColor.text, fontFamily: 'Manrope_600SemiBold' }}>
                                                 Priority: {tempDisplayWisp.priority.charAt(0).toUpperCase() + tempDisplayWisp.priority.slice(1)}
@@ -1287,6 +1298,13 @@ export default function DashboardScreen() {
                                                 Status: {formatStatus(tempDisplayWisp.status)}
                                             </Text>
                                         </View>
+                                        {tempDisplayWisp.confidence !== null && tempDisplayWisp.confidence !== undefined && (
+                                            <View style={{ backgroundColor: '#E0F2FE' }} className="rounded-full px-3 py-1">
+                                                <Text className="text-xs font-semibold" style={{ color: '#0369A1', fontFamily: 'Manrope_600SemiBold' }}>
+                                                    Confidence: {Math.round(tempDisplayWisp.confidence * 100)}%
+                                                </Text>
+                                            </View>
+                                        )}
                                     </View>
 
                                     {tempDisplayWisp.description ? (
