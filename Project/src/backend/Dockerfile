@@ -24,6 +24,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
+# Pre-install Notion MCP server to prevent runtime download delays
+RUN npm install -g @notionhq/notion-mcp-server
+
 # Verify Node.js installation and setup symlinks if needed
 RUN echo "Verifying Node.js installation..." \
     && node --version \
