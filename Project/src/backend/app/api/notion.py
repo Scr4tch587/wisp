@@ -51,10 +51,23 @@ async def send_to_notion(
 
 
 @router.get("/databases")
-async def list_notion_databases():
+async def list_notion_databases(
+    auth: tuple[str, str] = Depends(get_current_user_with_token)
+):
     """
     List available Notion databases for the user.
-
-    TODO: Implement Notion database listing
     """
-    raise HTTPException(status_code=501, detail="Not implemented yet")
+    user_id, access_token = auth # Currently not used for listing databases but kept for consistency
+
+    # 1. Initialize Service (lazy init to avoid startup errors if env vars missing)
+    try:
+        notion_service = NotionService()
+    except ValueError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+
+    # 2. List databases
+    try:
+        databases = await notion_service.list_notion_databases()
+        return {"databases": databases}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error listing Notion databases: {str(e)}")
