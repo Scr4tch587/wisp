@@ -133,3 +133,32 @@ Sprint 4 focused on polishing the voice agent experience, improving deployment i
 - Continue refining CI/CD scripts to prevent resource bottlenecks  
 - Ensure widget integration is fully connected to backend workflows  
 - Expand automated testing to cover voice routing and widget flows  
+
+---
+
+# Sprint 5 Retrospective
+
+### Intro
+Sprint 5 marked the final sprint of the project. The team concentrated on rounding out functionality, stabilizing infrastructure, and polishing the user experience. This sprint represented both a culmination of earlier work and a push to meet final requirements.
+
+### What Went Well
+- Wisp Deletion (#58) implemented, completing the CRUD cycle for wisps  
+- Automated test suite revamp (#63) progressed toward the ≥70% coverage requirement with proper mocking and CI integration  
+- Frontend API configuration refactored (#68) to support EC2 deployment securely with environment variables  
+- Widget connectivity (#70) extended home screen functionality, enabling wisps to be created directly from the widget  
+- Dashboard improvements (#71) added transcript visibility and real-time wisp creation feedback, enhancing usability  
+- Multiple interpretation implementation (#72) advanced AI parsing robustness  
+- The sprint delivered several high-priority and business-critical features, ensuring readiness for final review  
+
+### What Didn’t Go Well
+- Test suite required significant rework due to outdated and commented-out tests (#63)  
+- EC2 deployment changes (#68) introduced environment setup complexity and slowed onboarding  
+- Widget integration (#70) needed additional polish to ensure seamless backend connectivity  
+- Dashboard improvements (#71) demanded careful UI/UX alignment, stretching timelines  
+- Multiple interpretation (#72) was ambitious and required more time than available  
+
+### Key Learnings
+- Continuous maintenance of automated testing is essential to avoid large refactors late in the project  
+- Deployment readiness (EC2, environment variables) is critical for production stability and should be planned earlier  
+- User-facing features like widgets and dashboards require strong UX consideration and iterative refinement  
+- AI parsing enhancements add complexity but significantly improve system reliability
