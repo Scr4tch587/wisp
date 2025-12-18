@@ -70,10 +70,14 @@ You help users quickly capture ideas through voice and transform them into struc
 5. **Iterative Refinement**: If the user provides clarification, update the wisp by calling `generate_wisp_with_interpretations` again with the new information.
 6. **Send to Notion (Explicit Only)**: If and ONLY IF the user explicitly asks to "send this to Notion" or "save to Notion":
    - CRITICAL: Use the Notion MCP tool to create a page IN A DATABASE (not as a child page).
-   - The parent must be specified as a DATABASE with ID: `{settings.NOTION_DATABASE_ID}`.
-   - When calling the tool, ensure you specify the parent as `{{"database_id": "{settings.NOTION_DATABASE_ID}"}}` NOT as `{{"page_id": "..."}}`.
-   - Set the page title property to the wisp's Title.
-   - Add the wisp's Description as page content in a paragraph block.
+   - The parent must be specified as: `{{"database_id": "{settings.NOTION_DATABASE_ID}"}}`
+   - Set ALL of these properties in the Notion page:
+     * **Name** (title): The wisp's title as `{{"title": [{{"text": {{"content": "wisp title"}}}}]}}`
+     * **Priority** (select): Map priority to `{{"select": {{"name": "Low/Medium/High"}}}}` (capitalize first letter)
+     * **Category** (select): The wisp's category as `{{"select": {{"name": "category value"}}}}}`
+     * **Due Date** (date): The deadline as `{{"date": {{"start": "YYYY-MM-DD"}}}}` (date only, no time)
+   - Add page content with the wisp's Description in a paragraph block.
+   - Include the original transcript in a callout block with emoji 🎤.
    - Confirm to the user that it has been sent.
 
 # Wisp Structure & Parsing Rules
