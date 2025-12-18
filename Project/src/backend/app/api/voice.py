@@ -108,7 +108,12 @@ async def websocket_voice(websocket: WebSocket, token: str = Query(...)):
                 mcp_server = None
         
         # Async context flow
+        # Use MCP server as async context manager if available
+        # Otherwise, create agent without MCP server
         if mcp_server:
+            # MCP server is an async context manager - nest it with the runner
+            from app.core.config import settings
+            logger.info(f"Starting MCP server with command: {settings.MCP_NOTION_COMMAND} {settings.MCP_NOTION_ARGS}")
             async with mcp_server:
                 logger.info("MCP server context entered")
                 
