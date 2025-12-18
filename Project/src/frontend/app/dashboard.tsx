@@ -17,7 +17,7 @@ import {
 import { Stack, useRouter, useLocalSearchParams } from 'expo-router';
 import { useAuth } from '@/lib/auth-context';
 import { fetchWisps, updateWisp, updateParsedVersion, deleteWisp, sendWispToNotion, formatRelativeTime, formatExactDate, type Wisp } from '@/lib/api';
-import { Animated, Pressable, View, Modal, ScrollView, Dimensions, Platform, Keyboard, KeyboardEvent, TouchableWithoutFeedback, Easing, TextInput, KeyboardAvoidingView, StyleSheet } from 'react-native';
+import { Animated, Pressable, View, Modal, ScrollView, Dimensions, Platform, Keyboard, KeyboardEvent, TouchableWithoutFeedback, Easing, TextInput, KeyboardAvoidingView, StyleSheet, Alert } from 'react-native';
 import Markdown from 'react-native-markdown-display';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GestureDetector, Gesture } from 'react-native-gesture-handler';
@@ -756,10 +756,10 @@ export default function DashboardScreen() {
                         console.log('Sending wisp to Notion:', selectedWisp.id);
                         await sendWispToNotion(selectedWisp.id, session.access_token);
                         console.log('Successfully sent to Notion');
-                        // Could add a toast here
+                        Alert.alert('Success', 'Wisp sent to Notion successfully.');
                       } catch (err) {
                         console.error('Failed to send to Notion:', err);
-                        alert('Failed to send to Notion. Please check your configuration.');
+                        Alert.alert('Error', 'Failed to send to Notion. Please check your configuration.');
                       }
                     }}>
                       <Text>Notion</Text>
