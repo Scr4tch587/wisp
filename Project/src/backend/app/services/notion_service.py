@@ -38,60 +38,72 @@ class NotionService:
             dict with success status, Notion page ID, and URL
         """
         try:
+            # Determine which parsed version to use
+            selected_version = None
+            if wisp.selected_parsed_version_id:
+                for pv in wisp.parsed_versions:
+                    if pv.id == wisp.selected_parsed_version_id:
+                        selected_version = pv
+                        break
+            
+            # Fallback to the first version (highest confidence) if no selection or not found
+            if not selected_version and wisp.parsed_versions:
+                selected_version = wisp.parsed_versions[0]
+            
+            if not selected_version:
+                raise ValueError("Wisp has no parsed versions to send to Notion")
+
             # Map priority from wisp format to Notion format
             priority_mapping = {
                 "low": "Low",
                 "medium": "Medium",
                 "high": "High"
             }
-            notion_priority = priority_mapping.get(wisp.priority.value, "Medium")
+            notion_priority = priority_mapping.get(selected_version.priority.value, "Medium")
             
             # Prepare Notion properties
             properties = {
                 "Name": {
-                    "title": [{"text": {"content": wisp.title}}]
+                    "title": [{"text": {"content": selected_version.title}}]
                 },
                 "Priority": {
                     "select": {"name": notion_priority}
-                },
-                "Category": {
-                    "select": {"name": wisp.category.value}
                 }
             }
+
+            # Add Category if present
+            if selected_version.category:
+                 # Ensure category matches Notion select options or use a default if needed
+                 # For now, passing the raw value
+                 properties["Category"] = {
+                    "select": {"name": selected_version.category} # category is a string in the model due to Optional[str] or Enum value
+                 }
             
             # Add Due Date if deadline exists
-            if wisp.deadline:
+            if selected_version.deadline:
                 # Parse ISO datetime string to date
-                deadline_date = wisp.deadline
-                if isinstance(wisp.deadline, str):
+                deadline_date = selected_version.deadline
+                if isinstance(selected_version.deadline, str):
                     # Extract date part if it's a datetime string
-                    if "T" in wisp.deadline:
-                        deadline_date = wisp.deadline.split("T")[0]
+                    if "T" in selected_version.deadline:
+                        deadline_date = selected_version.deadline.split("T")[0]
+                elif isinstance(selected_version.deadline, datetime):
+                     deadline_date = selected_version.deadline.date().isoformat()
                 
                 properties["Due Date"] = {
-                    "date": {"start": deadline_date}
+                    "date": {"start": str(deadline_date)}
                 }
             
             # Prepare page content blocks
             children = []
             
-            # Add main content as paragraph
-            if wisp.content:
+            # Add description as paragraph
+            if selected_version.description:
                 children.append({
                     "object": "block",
                     "type": "paragraph",
                     "paragraph": {
-                        "rich_text": [{"type": "text", "text": {"content": wisp.content}}]
-                    }
-                })
-            
-            # Add details if present
-            if wisp.details:
-                children.append({
-                    "object": "block",
-                    "type": "paragraph",
-                    "paragraph": {
-                        "rich_text": [{"type": "text", "text": {"content": wisp.details}}]
+                        "rich_text": [{"type": "text", "text": {"content": selected_version.description}}]
                     }
                 })
             
