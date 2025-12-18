@@ -163,7 +163,7 @@ While recording, you can:
    - **List of recent wisps** below
    - **Settings shortcut** at the bottom
 
-![](Images/6.png)
+![](Images/5.png)
 
 4. **Tap any wisp** to open it for editing
 
