@@ -79,7 +79,7 @@ Instead of fumbling with typing on your phone, just tap the purple orb, speak yo
 
 When you open Wisp for the first time, you'll be greeted with a sign-in screen.
 
-
+![](Images/1.png)
 
 **Creating Your Account**:
 
@@ -105,6 +105,8 @@ The heart of Wisp is the **voice capture** feature. Here's how to use it:
 
 After signing in, you'll see the **Dashboard** screen:
 
+![](Images/2.png)
+
 - **Purple animated orb** in the center (the Siri Orb)
 - **Example prompt cards** below the orb
 - **Hamburger menu** (three lines) in the top-left corner
@@ -115,6 +117,8 @@ After signing in, you'll see the **Dashboard** screen:
 1. **Tap the purple orb** in the center of the screen
    - The orb will expand and start pulsing
    - You'll see "Listening..." text appear
+
+![](Images/3.png)
 
 2. **Speak your idea clearly**
    - Example: "Remind me to call mom tomorrow afternoon about her birthday"
@@ -144,6 +148,8 @@ While recording, you can:
 - **View Live Transcript**: Tap the chat bubble icon (top-right) to see the conversation text
 - **Preview Your Wisp**: Tap the eye icon (top-right) to see the AI's interpretation in real-time
 
+![](Images/4.png)
+
 ---
 
 ## Reviewing and Editing Wisps
@@ -157,11 +163,15 @@ While recording, you can:
    - **List of recent wisps** below
    - **Settings shortcut** at the bottom
 
+![](Images/6.png)
+
 4. **Tap any wisp** to open it for editing
 
 ### Wisp Detail View
 
 When you open a wisp, you'll see:
+
+![](Images/6.png)
 
 **Top Bar**:
 - **Small purple orb** (top-left): Tap to return to capture mode
@@ -249,6 +259,8 @@ Access settings by:
 1. Opening the **hamburger menu** (sidebar)
 2. Tapping **"Settings"** at the bottom
 
+![](Images/7.png)
+
 ### Voice & Recording
 
 **Path**: Settings → Voice & Recording
@@ -293,6 +305,8 @@ Access settings by:
 - **SMS Notifications**: Text message alerts (⚠️ not yet functional)
 
 ### Profile
+
+![](Images/8.png)
 
 **Path**: Settings → Profile (or tap profile icon in top-right)
 
