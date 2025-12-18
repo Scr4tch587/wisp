@@ -79,6 +79,8 @@ Instead of fumbling with typing on your phone, just tap the purple orb, speak yo
 
 When you open Wisp for the first time, you'll be greeted with a sign-in screen.
 
+
+
 **Creating Your Account**:
 
 1. **Tap "Sign Up"** at the bottom of the screen
