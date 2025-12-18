@@ -101,3 +101,71 @@ Sprint 3 shifted focus toward frontend-backend integration and audio system refa
 - Update documentation to reflect new audio APIs and integration steps  
 - Improve sprint planning to reduce overlap and dependency bottlenecks  
 - Continue refining frontend-backend flows for wisps and AI agent integration
+
+---
+
+# Sprint 4 Retrospective
+
+### Intro
+Sprint 4 focused on polishing the voice agent experience, improving deployment infrastructure, and adding mobile features. The team tackled background noise issues, CI/CD stability, and widget integration, while also receiving positive feedback on board organization.
+
+### What Went Well
+- Android home screen widget integration (#64) provided new user entry points  
+- Voice output fix (#65) improved usability by routing audio through the speaker instead of the earpiece  
+- GitLab CI script modification (#66) addressed EC2 space issues, stabilizing deployments  
+- Open Mic background noise investigation (#67) produced concrete strategies for VAD tuning, client-side noise gating, and echo prevention  
+- Sprint feedback (#69) praised board organization and progress  
+
+### What Didn’t Go Well
+- Background noise and interruption issues (#67) proved complex, requiring multiple layers of fixes  
+- CI/CD space issues (#66) highlighted infrastructure fragility  
+- Voice routing (#65) was a subtle but critical bug that impacted user experience until fixed  
+- Widget integration (#64) required additional polish to connect fully with backend flows  
+
+### Key Learnings
+- Real-time voice features demand careful tuning of both backend and frontend pipelines  
+- Infrastructure stability (CI/CD, EC2) is as important as feature delivery  
+- Small UX bugs (like audio routing) can have outsized impact on usability  
+- Positive sprint feedback shows the value of clear boards and backlog management  
+
+### Action Items
+- Finalize and test Open Mic improvements for robustness against noise  
+- Continue refining CI/CD scripts to prevent resource bottlenecks  
+- Ensure widget integration is fully connected to backend workflows  
+- Expand automated testing to cover voice routing and widget flows  
+
+---
+
+# Sprint 5 Retrospective
+
+### Intro
+Sprint 5 marked the final sprint of the project. The team concentrated on rounding out core functionality, stabilizing infrastructure, and polishing the user experience. This sprint represented both a culmination of earlier work and a push to meet final requirements.
+
+### What Went Well
+- Wisp Deletion (#58) implemented, completing the CRUD cycle for wisps  
+- Automated test suite revamp (#63) progressed toward the ≥70% coverage requirement with proper mocking and CI integration  
+- Frontend API configuration refactored (#68) to support EC2 deployment securely with environment variables  
+- Widget connectivity (#70) extended home screen functionality, enabling wisps to be created directly from the widget  
+- Dashboard improvements (#71) added transcript visibility and real-time wisp creation feedback, enhancing usability  
+- Multiple interpretation implementation (#72) advanced AI parsing robustness  
+- The sprint delivered several high-priority and business-critical features, ensuring readiness for final review  
+
+### What Didn’t Go Well
+- Test suite required significant rework due to outdated and commented-out tests (#63)  
+- EC2 deployment changes (#68) introduced environment setup complexity and slowed onboarding  
+- Widget integration (#70) needed additional polish to ensure seamless backend connectivity  
+- Dashboard improvements (#71) demanded careful UI/UX alignment, stretching timelines  
+- Multiple interpretation (#72) was ambitious and required more time than available  
+
+### Key Learnings
+- Continuous maintenance of automated testing is essential to avoid large refactors late in the project  
+- Deployment readiness (EC2, environment variables) is critical for production stability and should be planned earlier  
+- User-facing features like widgets and dashboards require strong UX consideration and iterative refinement  
+- AI parsing enhancements add complexity but significantly improve system reliability  
+
+### Action Items
+- Finalize and stabilize automated test suite with ≥70% coverage for long-term maintainability  
+- Document EC2 deployment steps and environment variable setup clearly for future teams  
+- Polish widget integration and ensure backend connectivity is reliable  
+- Refine dashboard transcript and wisp creation flows for usability and clarity  
+- Continue developing multiple interpretation parsing with clear acceptance criteria  
