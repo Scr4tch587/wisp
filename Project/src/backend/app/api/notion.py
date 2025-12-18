@@ -67,7 +67,7 @@ async def list_notion_databases(
 
     # 2. List databases
     try:
-        databases = await notion_service.list_notion_databases()
+        databases = await notion_service.list_databases()
         return {"databases": databases}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error listing Notion databases: {str(e)}")

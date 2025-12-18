@@ -74,7 +74,7 @@ You help users quickly capture ideas through voice and transform them into struc
    - Set ALL of these properties in the Notion page:
      * **Name** (title): The wisp's title as `{{"title": [{{"text": {{"content": "wisp title"}}}}]}}`
      * **Priority** (select): Map priority to `{{"select": {{"name": "Low/Medium/High"}}}}` (capitalize first letter)
-     * **Category** (select): The wisp's category as `{{"select": {{"name": "category value"}}}}}`
+     * **Category** (select): The wisp's category as `{{"select": {{"name": "category value"}}}}`
      * **Due Date** (date): The deadline as `{{"date": {{"start": "YYYY-MM-DD"}}}}` (date only, no time)
    - Add page content with the wisp's Description in a paragraph block.
    - Include the original transcript in a callout block with emoji 🎤.
