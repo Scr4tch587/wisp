@@ -149,6 +149,32 @@ export async function updateParsedVersion(
   return response.json();
 }
 
+export async function sendWispToNotion(wispId: string, token: string): Promise<{ success: boolean; notion_page_id?: string; notion_url?: string }> {
+  const response = await fetch(`${API_BASE_URL}/notion/send?wisp_id=${wispId}`, {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+  });
+
+  if (!response.ok) {
+     const text = await response.text();
+     // Try to parse error detail
+     try {
+         const errorJson = JSON.parse(text);
+         if (errorJson.detail) {
+             throw new Error(errorJson.detail);
+         }
+     } catch (e) {
+         // ignore
+     }
+    throw new Error(`Failed to send to Notion: ${response.status} ${text}`);
+  }
+
+  return response.json();
+}
+
 // Helper to format relative time
 export function formatRelativeTime(dateString: string): string {
   const date = new Date(dateString);

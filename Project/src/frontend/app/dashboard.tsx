@@ -16,7 +16,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Stack, useRouter, useLocalSearchParams } from 'expo-router';
 import { useAuth } from '@/lib/auth-context';
-import { fetchWisps, updateWisp, updateParsedVersion, deleteWisp, formatRelativeTime, formatExactDate, type Wisp } from '@/lib/api';
+import { fetchWisps, updateWisp, updateParsedVersion, deleteWisp, sendWispToNotion, formatRelativeTime, formatExactDate, type Wisp } from '@/lib/api';
 import { Animated, Pressable, View, Modal, ScrollView, Dimensions, Platform, Keyboard, KeyboardEvent, TouchableWithoutFeedback, Easing, TextInput, KeyboardAvoidingView, StyleSheet } from 'react-native';
 import Markdown from 'react-native-markdown-display';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -750,7 +750,18 @@ export default function DashboardScreen() {
                       <Text>Send to...</Text>
                     </DropdownMenuLabel>
                     <DropdownMenuSeparator />
-                    <DropdownMenuItem>
+                    <DropdownMenuItem onPress={async () => {
+                      if (!selectedWisp || !session?.access_token) return;
+                      try {
+                        console.log('Sending wisp to Notion:', selectedWisp.id);
+                        await sendWispToNotion(selectedWisp.id, session.access_token);
+                        console.log('Successfully sent to Notion');
+                        // Could add a toast here
+                      } catch (err) {
+                        console.error('Failed to send to Notion:', err);
+                        alert('Failed to send to Notion. Please check your configuration.');
+                      }
+                    }}>
                       <Text>Notion</Text>
                     </DropdownMenuItem>
                     <DropdownMenuItem>
