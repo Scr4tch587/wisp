@@ -459,8 +459,3 @@ Access settings by:
 *For technical documentation, see the `/docs` folder in the project repository.*
 
 ---
-
-**Document Status**: ✅ Complete
-**Screenshots**: ⚠️ Not included (text descriptions used)
-**Installation**: ⚠️ Pending APK release
-**Last Reviewed**: 2025-12-18

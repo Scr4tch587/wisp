@@ -208,4 +208,3 @@ wscat -c "ws://localhost:8000/api/v1/ws/voice"
 - Link this file from `Project/src/backend/ARCHITECTURE.md` and `Project/src/frontend/README.md`.
 
 ---
-_Last updated: Sprint 2 planning — Kai Zhang, 16/11/2025._
