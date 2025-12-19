@@ -456,5 +456,3 @@ main (protected, only accepts MRs from develop)
 
 ---
 
-(End of charter)
-
