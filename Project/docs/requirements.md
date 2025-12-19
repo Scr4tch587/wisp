@@ -1,8 +1,6 @@
 # Wisp — Requirements Specification
 
-**Version**: 1.0  
-**Last Updated**: 2025/11/04 
-**Status**: Draft  
+**Version**: 1.0
 **Project**: Wisp - AI-Powered Voice-First Idea Capture System
 
 ---
@@ -1038,18 +1036,3 @@ Each feature shall be accepted when:
 | POST | `/api/send-to-notion` | Send to Notion |
 
 ---
-
-**Document Approval**:
-
-- [ ] Development Team Review
-- [ ] QA Team Review
-- [ ] Stakeholder Approval
-- [ ] Version Control: Committed to repository
-
----
-
-**Change History**:
-
-| Version | Date | Author | Changes |
-|---------|------|--------|---------|
-| 1.0 | [Date] | [Name] | Initial draft |
