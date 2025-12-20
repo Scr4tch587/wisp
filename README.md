@@ -38,13 +38,10 @@ Wisp is a mobile-first application that enables users to capture, refine, and or
 
 ## 📸 Screenshots
 
-| Dashboard | Voice Capture |
+| **Voice Capture** | **Review & Refine** |
 |:---:|:---:|
-| <img src="Project/docs/Images/2.png" width="300" /> | <img src="Project/docs/Images/3.png" width="300" /> |
+| <img src="Project/docs/Images/3.png" width="300" /> | <img src="Project/docs/Images/6.png" width="300" /> |
 
-| **Review & Refine** | **Notion Integration** |
-|:---:|:---:|
-| <img src="Project/docs/Images/6.png" width="300" /> | <img src="Project/docs/Images/7.png" width="300" /> |
 
 ## 🛠️ Tech Stack
 
