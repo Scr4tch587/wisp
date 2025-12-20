@@ -103,10 +103,10 @@ We have included extensive documentation from our development process in the `Pr
 
 **University of Waterloo - SE 101 - Team 2**
 
-*   **William Yang:** @Tankman61
-*   **Kai Zhang:** @Scr4tch587
-*   **Arjun Virk:** @virkvarjun
-*   **John Petruzziello:** @john-jpet
-*   **Gordon Zeng:** @pasward
+*   **William Yang:** [@Tankman61](https://github.com/Tankman61)
+*   **Kai Zhang:** [@Scr4tch587](https://github.com/Scr4tch587)
+*   **Arjun Virk:** [@virkvarjun](https://github.com/virkvarjun)
+*   **John Petruzziello:** [@john-jpet](https://github.com/john-jpet)
+*   **Gordon Zeng:** [@pasward](https://github.com/pasward)
 
 ---
